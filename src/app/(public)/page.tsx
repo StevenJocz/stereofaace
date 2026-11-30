@@ -617,9 +617,9 @@ async function HomeContent() {
       {/* CULTURA UNDERGROUND */}
       <section id="cultura" aria-label="Cultura underground" className="wrap mt-24 scroll-mt-16">
         <div className="grid12 gap-y-8">
-          <h2 className="display col-span-12 text-[clamp(2.4rem,6.2vw,7.4rem)] lg:col-span-7">
+          <h2 className="display col-span-12 text-[clamp(1rem,7vw,4rem)] lg:col-span-7 lg:text-[clamp(2.8rem,4.5vw,5rem)]">
             <Mask>Cultura</Mask>
-            <Mask className="text-accent-ink">underground</Mask>
+            <Mask className="whitespace-nowrap text-accent-ink">underground</Mask>
           </h2>
           <ul className="col-span-12 self-end lg:col-span-5">
             {data.latest.slice(3, 5).map((s) => (
