@@ -249,7 +249,7 @@ export function SpacesNetwork({ network, ctaHref }: { network: Network; ctaHref:
             )}
           </>
         ) : (
-          "Los verificados y con más seguidores, más cerca del centro"
+          "Tu música, tu gente, tu espacio"
         )}
       </p>
     </div>
