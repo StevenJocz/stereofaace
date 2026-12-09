@@ -469,7 +469,7 @@ describe("contrato compartido con el nodo", () => {
     expect(claimed.id).toBe(job.id);
     expect(Object.keys(claimed).sort()).toEqual(Object.keys(contractFixture).sort());
     expect(Object.keys(claimed.voice).sort()).toEqual(Object.keys(contractFixture.voice).sort());
-    expect(Object.keys(claimed.params).filter((k) => !["exaggeration", "cfgWeight", "temperature", "seed"].includes(k)).sort()).toEqual(
+    expect(Object.keys(claimed.params).filter((k) => !["exaggeration", "cfgWeight", "temperature", "seed", "stylePrompt", "styleRefAssetId"].includes(k)).sort()).toEqual(
       Object.keys(contractFixture.params).sort(),
     );
   });

@@ -50,7 +50,8 @@ class Executor:
 
     # ------------------------------------------------------------------ síntesis (usable sin servidor)
     def produce(self, provider_id: str, params: TtsParams, voice_name: str, defaults: dict[str, float],
-                reference: Optional[Path], work: Path, cancel: threading.Event, progress: Progress) -> tuple[list[Variant], dict]:
+                reference: Optional[Path], work: Path, cancel: threading.Event, progress: Progress,
+                style_ref: Optional[Path] = None) -> tuple[list[Variant], dict]:
         def check() -> None:
             if cancel.is_set():
                 raise Cancelled()
@@ -83,6 +84,17 @@ class Executor:
                     except audio.AudioError as e:
                         raise JobError(f"Muestra de referencia no válida: {e}", retryable=False) from e
 
+                style: Optional[audio.StyleReference] = None
+                if style_ref is not None:
+                    try:
+                        style = audio.analyze_style_reference(style_ref, work / "style.wav", self.ffmpeg)
+                    except audio.AudioError as e:
+                        raise JobError(f"Audio de referencia no válido: {e}", retryable=False) from e
+                target_lufs = params.targetLufs
+                if style is not None and params.matchLoudness and style.lufs is not None:
+                    target_lufs = max(-30.0, min(-9.0, style.lufs))
+                tempo_factor: Optional[float] = None
+
                 for v in range(params.variations):
                     seed = (base_seed + v) % (2**31)
                     chunks: list[np.ndarray] = []
@@ -103,8 +115,12 @@ class Executor:
                     x = audio.concat_with_pauses(chunks, provider.sample_rate, params.sentencePauseMs)
                     if not provider.native_speed and abs(params.speed - 1.0) >= 0.01:
                         x = audio.change_speed(x, provider.sample_rate, params.speed, self.ffmpeg, work)
+                    if style is not None and params.matchDuration:
+                        current = len(x) / provider.sample_rate
+                        tempo_factor = max(0.8, min(1.25, current / style.duration))  # >1 acelera, <1 frena; acotado para no deformar la voz
+                        x = audio.change_speed(x, provider.sample_rate, tempo_factor, self.ffmpeg, work)
                     x = audio.resample(x, provider.sample_rate, self.s.output_sample_rate)
-                    x, loud = audio.normalize(x, self.s.output_sample_rate, params.targetLufs)
+                    x, loud = audio.normalize(x, self.s.output_sample_rate, target_lufs)
                     stem = work / f"voz-{v + 1}-{uuid.uuid4().hex[:6]}"
                     wav_path, mp3_path = stem.with_suffix(".wav"), stem.with_suffix(".mp3")
                     audio.write_wav(wav_path, x, self.s.output_sample_rate, "PCM_24")
@@ -124,6 +140,12 @@ class Executor:
                     "vramPeakMb": round(gpu.vram_peak_mb() or 0) or None,
                     "sampleRate": self.s.output_sample_rate, "bitDepth": 24, "variations": params.variations,
                 }
+                if style is not None:
+                    metrics["styleRef"] = {
+                        "durationSec": round(style.duration, 2), "lufs": round(style.lufs, 1) if style.lufs is not None else None,
+                        "targetLufs": round(target_lufs, 1) if target_lufs is not None else None,
+                        "tempoFactor": round(tempo_factor, 3) if tempo_factor is not None else None,
+                    }
                 self.manager.touch()
                 return variants, metrics
         except ModelLoadError as e:
@@ -153,7 +175,14 @@ class Executor:
                 reference = cache / f"{job.voice.referenceSha256 or job.voice.referenceAssetId}.bin"
                 if not reference.exists():
                     self.client.download_reference(job.voice.referenceAssetId, reference, job.voice.referenceSha256)
-            variants, metrics = self.produce(job.provider, job.params, job.voice.providerVoice, job.voice.defaults, reference, work, cancel, progress)
+            style_ref: Optional[Path] = None
+            if job.styleRef is not None:
+                cache = self.s.ai_work_dir / "ref-cache"
+                cache.mkdir(parents=True, exist_ok=True)
+                style_ref = cache / f"style-{job.styleRef.sha256}.bin"
+                if not style_ref.exists():
+                    self.client.download_reference(job.styleRef.assetId, style_ref, job.styleRef.sha256)
+            variants, metrics = self.produce(job.provider, job.params, job.voice.providerVoice, job.voice.defaults, reference, work, cancel, progress, style_ref)
             for i, v in enumerate(variants):
                 if cancel.is_set():
                     raise Cancelled()

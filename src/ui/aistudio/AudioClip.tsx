@@ -5,6 +5,9 @@ import { fmtDuration } from "./api";
 
 const BARS = 160;
 
+/** El audio que suena ahora en toda la página: al reproducir otro, este se pausa (solo suena uno a la vez). */
+let nowPlaying: HTMLAudioElement | null = null;
+
 /** Máximos por tramo del audio decodificado: es la forma de onda real, no un dibujo decorativo. */
 function computePeaks(buffer: AudioBuffer): number[] {
   const data = buffer.getChannelData(0);
@@ -28,6 +31,13 @@ export function AudioClip({ src, title }: { src: string; title: string }) {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  useEffect(() => {
+    const el = audio.current;
+    return () => {
+      if (el && nowPlaying === el) nowPlaying = null; // al desmontar, que no quede una referencia colgada
+    };
+  }, []);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -83,19 +93,26 @@ export function AudioClip({ src, title }: { src: string; title: string }) {
   const toggle = () => {
     const a = audio.current;
     if (!a) return;
-    if (a.paused) void a.play();
+    if (a.paused) a.play().catch(() => setPlaying(false));
     else a.pause();
   };
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
       <audio
         ref={audio}
         src={src}
         preload="metadata"
-        onPlay={() => setPlaying(true)}
+        onPlay={(e) => {
+          if (nowPlaying && nowPlaying !== e.currentTarget) nowPlaying.pause();
+          nowPlaying = e.currentTarget;
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          nowPlaying = null;
+        }}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setDuration(e.currentTarget.duration)}
       />
@@ -103,7 +120,7 @@ export function AudioClip({ src, title }: { src: string; title: string }) {
         {playing ? "❚❚" : "▶"}
       </button>
       <div
-        className="relative h-12 min-w-0 flex-1 cursor-pointer"
+        className="relative h-12 min-w-0 flex-1 basis-40 cursor-pointer"
         role="slider"
         tabIndex={0}
         aria-label={`Posición de ${title}`}
@@ -132,7 +149,7 @@ export function AudioClip({ src, title }: { src: string; title: string }) {
           <div className="h-full w-full animate-pulse bg-[var(--panel-2)]" aria-hidden="true" />
         )}
       </div>
-      <span className="mono muted w-24 shrink-0 text-right tabular-nums">
+      <span className="mono muted order-last w-full whitespace-nowrap text-right tabular-nums sm:order-none sm:w-32 sm:shrink-0">
         {fmtDuration(time)} / {fmtDuration(duration)}
       </span>
     </div>

@@ -118,7 +118,7 @@ export const aiAssets = pgTable(
   {
     id: pk(),
     jobId: uuid("job_id").references(() => aiJobs.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(), // voice | voice_ref
+    kind: text("kind").notNull(), // voice | voice_ref | style_ref
     /** Índice de la variante dentro del trabajo (una locución pedida varias veces). */
     variant: integer("variant").notNull().default(0),
     format: text("format").notNull(), // wav | mp3
@@ -136,6 +136,13 @@ export const aiAssets = pgTable(
     seed: bigint("seed", { mode: "number" }),
     label: text("label").notNull().default(""),
     approved: boolean("approved").notNull().default(false),
+    /** Al aprobar: jingle | comercial | locucion | otro. Decide la subcarpeta del destino. */
+    category: text("category"),
+    /** Envío del audio aprobado al destino configurado: pending | done | failed (null = no se intentó). */
+    exportStatus: text("export_status"),
+    exportPath: text("export_path"),
+    exportedAt: timestamp("exported_at", { withTimezone: true }),
+    exportError: text("export_error"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),

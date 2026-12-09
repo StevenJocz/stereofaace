@@ -33,6 +33,10 @@ export type AssetView = {
   truePeakDb: number | null;
   seed: number | null;
   approved: boolean;
+  category: string | null;
+  exportStatus: string | null;
+  exportPath: string | null;
+  exportError: string | null;
 };
 
 export type JobView = {
@@ -86,6 +90,10 @@ const jobView = (r: typeof aiJobs.$inferSelect, assets: (typeof aiAssets.$inferS
       truePeakDb: a.truePeakDb,
       seed: a.seed,
       approved: a.approved,
+      category: a.category,
+      exportStatus: a.exportStatus,
+      exportPath: a.exportPath,
+      exportError: a.exportError,
     })),
 });
 
@@ -98,6 +106,11 @@ export async function createTtsJob(db: Db, actor: Actor | null, raw: unknown): P
   const [voice] = await db.select().from(aiVoices).where(and(eq(aiVoices.id, params.voiceId), isNull(aiVoices.deletedAt))).limit(1);
   if (!voice) throw new DomainError("voice_not_found", "La voz elegida no existe.");
   if (voice.source === "reference" && !voice.consentAt) throw new DomainError("voice_no_consent", "La voz no tiene consentimiento registrado.");
+
+  if (params.styleRefAssetId) {
+    const [ref] = await db.select({ id: aiAssets.id }).from(aiAssets).where(and(eq(aiAssets.id, params.styleRefAssetId), eq(aiAssets.kind, "style_ref"), isNull(aiAssets.deletedAt))).limit(1);
+    if (!ref) throw new DomainError("style_ref_not_found", "El audio de referencia ya no existe.");
+  }
 
   const [{ n: active } = { n: 0 }] = await db.select({ n: count() }).from(aiJobs).where(inArray(aiJobs.status, ACTIVE));
   if (active >= MAX_ACTIVE_JOBS) throw new DomainError("queue_full", `Hay ${active} trabajos pendientes. Espera a que avance la cola o cancela alguno.`);
@@ -217,6 +230,15 @@ export async function claimJob(db: Db, nodeId: string, raw: unknown, now = new D
       const [asset] = await tx.select({ id: aiAssets.id, sha256: aiAssets.sha256 }).from(aiAssets).where(eq(aiAssets.id, voice.referenceAssetId)).limit(1);
       ref = asset ?? null;
     }
+    let styleRef: { assetId: string; sha256: string } | null = null;
+    if (params.styleRefAssetId) {
+      const [asset] = await tx
+        .select({ id: aiAssets.id, sha256: aiAssets.sha256 })
+        .from(aiAssets)
+        .where(and(eq(aiAssets.id, params.styleRefAssetId), eq(aiAssets.kind, "style_ref"), isNull(aiAssets.deletedAt)))
+        .limit(1);
+      styleRef = asset ? { assetId: asset.id, sha256: asset.sha256 } : null; // si la borraron, se genera sin ella
+    }
     if (!voice || (voice.source === "reference" && !ref)) {
       await tx
         .update(aiJobs)
@@ -251,6 +273,7 @@ export async function claimJob(db: Db, nodeId: string, raw: unknown, now = new D
         referenceSha256: ref?.sha256 ?? null,
         defaults: voice.defaults,
       },
+      styleRef,
       leaseSeconds: JOB_LEASE_SEC,
     };
   });

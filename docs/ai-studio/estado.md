@@ -38,3 +38,10 @@ Rama: `feature/ai-studio` (sin fusionar, sin desplegar). Módulo apagado por def
 - Los audios no se borran solos; sin monitoreo de disco del servidor.
 - `approved` existe en la tabla pero aún no hay botón «Aprobar» ni envío a la radio (Fase 7).
 - El planificador (AI Producer, Ollama), Jingle/Music/SFX/Editor/Mastering/Stems: no empezados.
+
+## Añadido después (misma rama)
+
+- Prompt de estilo de voz (reglas, sin IA) + jingle de referencia (nivel/duración) + selector de voces en tarjetas + reproducción exclusiva (solo suena un audio a la vez).
+- Aprobar y enviar a carpeta o Azure Blob (SAS), apagado por defecto. Probado con carpeta temporal y un servidor Azure simulado; **no probado contra un Azure real** (faltan credenciales y el contenedor).
+- Migración `0020_ai_studio_approval` (columnas nuevas en `ai_assets`).
+- Pendiente de ejecutar en el PC con GPU: las pruebas Python nuevas del audio de referencia (necesitan FFmpeg).

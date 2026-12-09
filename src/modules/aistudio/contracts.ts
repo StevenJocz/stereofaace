@@ -40,6 +40,12 @@ export const ttsParamsSchema = z.object({
   sentencePauseMs: z.number().int().min(0).max(1500).default(250),
   /** Normalizar a este LUFS integrado antes de guardar (null = sin normalizar). */
   targetLufs: z.number().min(-30).max(-9).nullable().default(-16),
+  /** Cómo quiere el administrador que suene la voz (texto libre). Se guarda con el trabajo y orienta los controles; los modelos actuales no lo reciben como instrucción. */
+  stylePrompt: z.string().trim().max(500).optional(),
+  /** Jingle/audio de referencia (privado) del que el nodo toma nivel (LUFS) y/o duración. No clona su voz. */
+  styleRefAssetId: z.uuid().optional(),
+  matchLoudness: z.boolean().default(true),
+  matchDuration: z.boolean().default(false),
 });
 export type TtsParams = z.infer<typeof ttsParamsSchema>;
 export type TtsParamsInput = z.input<typeof ttsParamsSchema>;
@@ -61,6 +67,8 @@ export type ClaimedJob = {
   attempt: number;
   params: TtsParams;
   voice: JobVoice;
+  /** Audio de referencia de estilo (si el trabajo lo pidió y sigue existiendo). */
+  styleRef: { assetId: string; sha256: string } | null;
   leaseSeconds: number;
 };
 
@@ -133,6 +141,11 @@ export const assetQuerySchema = z.object({
 export const createNodeSchema = z.object({ name: z.string().trim().min(2, "Pon un nombre al nodo.").max(60) });
 
 export const voiceFavoriteSchema = z.object({ favorite: z.boolean() });
+
+export const styleReferenceSchema = z.object({
+  name: z.string().trim().min(2, "Ponle un nombre (mínimo 2 caracteres).").max(80),
+  rightsConfirmed: z.literal(true, { error: "Confirma que puedes usar este audio como referencia interna." }),
+});
 
 export const referenceVoiceSchema = z.object({
   name: z.string().trim().min(2).max(60),

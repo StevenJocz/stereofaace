@@ -168,3 +168,54 @@ def test_work_dir_is_cleaned_even_when_the_job_fails(tmp_path):
     with pytest.raises(JobError):
         ex.run(job, threading.Event(), lambda *_: None)
     assert not list(s.ai_work_dir.glob("job-*"))
+
+
+# ------------------------------------------------------------------ audio de referencia de estilo
+def _reference_wav(path, seconds=6.0, amp=0.05, sr=24000):
+    t = np.arange(int(seconds * sr)) / sr
+    sf.write(path, (np.sin(2 * np.pi * 220 * t) * amp).astype("float32"), sr)
+    return path
+
+
+def _ffmpeg_or_skip():
+    from stereoface_node import audio
+    try:
+        return audio.find_ffmpeg("")
+    except audio.AudioError:
+        pytest.skip("FFmpeg no está instalado")
+
+
+def test_matching_the_style_reference_loudness_and_duration(tmp_path):
+    _ffmpeg_or_skip()
+    ref = _reference_wav(tmp_path / "jingle.wav", seconds=6.0, amp=0.05)
+    ex, _ = executor(tmp_path)
+    work = tmp_path / "w"
+    work.mkdir()
+    p = params(targetLufs=-16, matchLoudness=True, matchDuration=True)
+    variants, metrics = ex.produce("mock", p, "x", {}, None, work, threading.Event(), lambda *_: None, style_ref=ref)
+    info = metrics["styleRef"]
+    assert info["tempoFactor"] is not None and 0.8 <= info["tempoFactor"] <= 1.25
+    assert info["targetLufs"] == pytest.approx(info["lufs"], abs=0.1)
+    assert variants[0].lufs == pytest.approx(info["targetLufs"], abs=1.0)  # el nivel sigue al jingle, no al -16 por defecto
+
+
+def test_loudness_is_not_copied_when_the_option_is_off(tmp_path):
+    _ffmpeg_or_skip()
+    ref = _reference_wav(tmp_path / "jingle.wav", amp=0.5)
+    ex, _ = executor(tmp_path)
+    work = tmp_path / "w"
+    work.mkdir()
+    variants, metrics = ex.produce("mock", params(targetLufs=-16, matchLoudness=False), "x", {}, None, work, threading.Event(), lambda *_: None, style_ref=ref)
+    assert metrics["styleRef"]["tempoFactor"] is None
+    assert variants[0].lufs == pytest.approx(-16, abs=1.0)
+
+
+def test_a_silent_style_reference_is_a_permanent_failure(tmp_path):
+    _ffmpeg_or_skip()
+    ref = _reference_wav(tmp_path / "silencio.wav", amp=0.0)
+    ex, _ = executor(tmp_path)
+    work = tmp_path / "w"
+    work.mkdir()
+    with pytest.raises(JobError) as e:
+        ex.produce("mock", params(), "x", {}, None, work, threading.Event(), lambda *_: None, style_ref=ref)
+    assert e.value.retryable is False

@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
 import { readStoredMedia, removeStoredMedia, storeBytesAtomically } from "@/modules/media/storage";
 import { recordAudit } from "@/modules/users/audit";
-import { AI_STUDIO_ROOT } from "./config";
-import { assetQuerySchema } from "./contracts";
+import { AI_STUDIO_ROOT, MAX_REFERENCE_BYTES } from "./config";
+import { validateAudioUpload } from "@/modules/studio/audio-validation";
+import { assetQuerySchema, styleReferenceSchema } from "./contracts";
 import { requireEnabled } from "./nodes";
 import { aiAssets, aiJobs, aiVoices } from "./schema";
 import { looksLikeMp3, parseWav } from "./wav";
@@ -81,17 +82,64 @@ export async function readAssetForAdmin(db: Db, actor: Actor | null, id: string,
   return { bytes, mime: row.mime, format: row.format, id: row.id, jobId: row.jobId };
 }
 
-/** Muestra de referencia para el nodo: solo si la reclama un trabajo suyo en ejecución con esa voz. */
+/** Muestra de referencia o audio de estilo para el nodo: solo si la reclama un trabajo suyo en ejecución que la usa. */
 export async function readReferenceForNode(db: Db, nodeId: string, assetId: string, root = AI_STUDIO_ROOT): Promise<AssetFile> {
-  const [asset] = await db.select().from(aiAssets).where(and(eq(aiAssets.id, assetId), eq(aiAssets.kind, "voice_ref"))).limit(1);
+  const [asset] = await db.select().from(aiAssets).where(and(eq(aiAssets.id, assetId), inArray(aiAssets.kind, ["voice_ref", "style_ref"]), isNull(aiAssets.deletedAt))).limit(1);
   if (!asset) throw new DomainError("asset_not_found", "La muestra no existe.");
   const [voice] = await db.select({ id: aiVoices.id }).from(aiVoices).where(eq(aiVoices.referenceAssetId, assetId)).limit(1);
   const running = await db.select({ params: aiJobs.params }).from(aiJobs).where(and(eq(aiJobs.nodeId, nodeId), eq(aiJobs.status, "running")));
-  const allowed = !!voice && running.some((j) => (j.params as { voiceId?: string }).voiceId === voice.id);
+  const allowed = running.some((j) => {
+    const p = j.params as { voiceId?: string; styleRefAssetId?: string };
+    return (asset.kind === "voice_ref" && !!voice && p.voiceId === voice.id) || (asset.kind === "style_ref" && p.styleRefAssetId === assetId);
+  });
   if (!allowed) throw new DomainError("asset_forbidden", "Este nodo no tiene un trabajo que use esa muestra.");
   const bytes = await readStoredMedia(root, asset.storageKey);
   if (!bytes) throw new DomainError("asset_not_found", "La muestra no existe.");
   return { bytes, mime: asset.mime, format: asset.format, id: asset.id, jobId: null };
+}
+
+// ------------------------------------------------------------ audio de referencia de estilo (jingle de ejemplo)
+
+export type StyleReferenceView = { id: string; name: string; format: string; bytes: number; createdAt: string };
+const styleView = (r: typeof aiAssets.$inferSelect): StyleReferenceView => ({ id: r.id, name: r.label, format: r.format, bytes: r.bytes, createdAt: r.createdAt.toISOString() });
+
+/** Sube un MP3/WAV de ejemplo (p. ej. un jingle que se parece a lo que se quiere). Privado: nunca se publica ni se sirve al navegador. */
+export async function createStyleReference(db: Db, actor: Actor | null, raw: unknown, file: File, root = AI_STUDIO_ROOT): Promise<StyleReferenceView> {
+  requireEnabled();
+  assertCan(actor, "aistudio:create");
+  const meta = styleReferenceSchema.parse(raw);
+  const valid = await validateAudioUpload(file, MAX_REFERENCE_BYTES);
+  if (!valid.ok) throw new DomainError("reference_bad_audio", valid.message);
+  const storageKey = randomUUID();
+  await storeBytesAtomically(root, storageKey, valid.bytes);
+  try {
+    const [row] = await db
+      .insert(aiAssets)
+      .values({ kind: "style_ref", format: valid.extension, storageKey, mime: valid.mime, bytes: valid.bytes.byteLength, sha256: createHash("sha256").update(valid.bytes).digest("hex"), label: meta.name, createdBy: actor.id })
+      .returning();
+    await recordAudit(db, { userId: actor.id, action: "aistudio.style_ref.create", entity: "ai_asset", entityId: row!.id, diff: { name: meta.name, bytes: valid.bytes.byteLength } });
+    return styleView(row!);
+  } catch (e) {
+    await removeStoredMedia(root, storageKey);
+    throw e;
+  }
+}
+
+export async function listStyleReferences(db: Db, actor: Actor | null): Promise<StyleReferenceView[]> {
+  requireEnabled();
+  assertCan(actor, "aistudio:read");
+  const rows = await db.select().from(aiAssets).where(and(eq(aiAssets.kind, "style_ref"), isNull(aiAssets.deletedAt))).orderBy(desc(aiAssets.createdAt)).limit(50);
+  return rows.map(styleView);
+}
+
+export async function deleteStyleReference(db: Db, actor: Actor | null, id: string, root = AI_STUDIO_ROOT): Promise<void> {
+  requireEnabled();
+  assertCan(actor, "aistudio:delete");
+  const [row] = await db.select().from(aiAssets).where(and(eq(aiAssets.id, id), eq(aiAssets.kind, "style_ref"))).limit(1);
+  if (!row) throw new DomainError("asset_not_found", "El audio de referencia no existe.");
+  await db.delete(aiAssets).where(eq(aiAssets.id, id));
+  await removeStoredMedia(root, row.storageKey);
+  await recordAudit(db, { userId: actor.id, action: "aistudio.style_ref.delete", entity: "ai_asset", entityId: id });
 }
 
 export async function deleteAsset(db: Db, actor: Actor | null, id: string, root = AI_STUDIO_ROOT): Promise<void> {

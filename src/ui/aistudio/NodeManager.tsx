@@ -103,7 +103,7 @@ export function NodeManager({ initial }: { initial: NodeRow[] }) {
         {token && (
           <div role="status" className="grid gap-2 border border-accent p-3">
             <p className="mono text-accent-ink">Token de «{token.name}» — cópialo ahora, no se vuelve a mostrar</p>
-            <code className="mono break-all bg-[var(--panel-2)] p-2 text-[0.8rem]">{token.value}</code>
+            <code className="mono break-all bg-[var(--panel-2)] p-2 text-[0.8rem] normal-case select-all">{token.value}</code>
             <button
               type="button"
               className="btn justify-self-start"
@@ -111,7 +111,7 @@ export function NodeManager({ initial }: { initial: NodeRow[] }) {
             >
               {copied ? "Copiado" : "Copiar token"}
             </button>
-            <p className="mono muted text-[0.78rem]">
+            <p className="mono muted text-[0.78rem] normal-case">
               En el PC: <code>STEREOFACE_URL=https://stereoface.online</code> y <code>STEREOFACE_NODE_TOKEN=…</code> en <code>ai-studio/node/.env</code> (ver docs/ai-studio/nodo.md).
             </p>
           </div>

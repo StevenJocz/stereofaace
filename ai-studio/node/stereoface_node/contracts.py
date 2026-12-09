@@ -18,6 +18,10 @@ class TtsParams(BaseModel):
     variations: int = Field(default=1, ge=1, le=4)
     sentencePauseMs: int = Field(default=250, ge=0, le=1500)
     targetLufs: Optional[float] = Field(default=-16.0, ge=-30, le=-9)
+    stylePrompt: Optional[str] = Field(default=None, max_length=500)  # solo informativo: ningún modelo actual lo recibe
+    styleRefAssetId: Optional[str] = None
+    matchLoudness: bool = True
+    matchDuration: bool = False
 
 
 class JobVoice(BaseModel):
@@ -29,6 +33,11 @@ class JobVoice(BaseModel):
     defaults: dict[str, float] = Field(default_factory=dict)
 
 
+class StyleRef(BaseModel):
+    assetId: str
+    sha256: str
+
+
 class ClaimedJob(BaseModel):
     id: str
     kind: str
@@ -36,6 +45,7 @@ class ClaimedJob(BaseModel):
     attempt: int
     params: TtsParams
     voice: JobVoice
+    styleRef: Optional[StyleRef] = None
     leaseSeconds: int
 
 

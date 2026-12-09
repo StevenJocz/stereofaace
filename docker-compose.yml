@@ -76,6 +76,11 @@ services:
       # AI Studio (herramienta privada de producción de audio). Apagado por defecto: sin «1» el módulo no existe para el sitio.
       AI_STUDIO_ENABLED: ${AI_STUDIO_ENABLED:-0}
       AI_STUDIO_ROOT: /data/ai-studio
+      # Destino de los audios aprobados (apagado por defecto): off | folder | azure-blob. Ver docs/ai-studio/despliegue.md
+      AI_STUDIO_EXPORT_DRIVER: ${AI_STUDIO_EXPORT_DRIVER:-off}
+      AI_STUDIO_EXPORT_DIR: ${AI_STUDIO_EXPORT_DIR:-}
+      AI_STUDIO_EXPORT_PREFIX: ${AI_STUDIO_EXPORT_PREFIX:-ai-studio}
+      AI_STUDIO_AZURE_SAS_URL: ${AI_STUDIO_AZURE_SAS_URL:-}
     volumes:
       # Fotografías editoriales: no se pierden al recrear o actualizar el contenedor web.
       - stereoface_media:/data/media

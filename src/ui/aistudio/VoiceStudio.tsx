@@ -2,6 +2,10 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { PROVIDERS } from "@/modules/aistudio/providers";
+import { suggestFromPrompt } from "@/modules/aistudio/style";
+import { ApproveBar } from "./ApproveBar";
+import { StyleReference, type StyleRefView } from "./StyleReference";
+import { VoicePicker } from "./VoicePicker";
 import { AudioClip } from "./AudioClip";
 import { api, fmtBytes, fmtDuration, STATUS_LABEL, type JobView, type StudioStatus, type VoiceView } from "./api";
 import { usePolling } from "./usePolling";
@@ -15,7 +19,6 @@ const LANGS: { id: string; label: string }[] = [
   { id: "en-US", label: "English · US" },
 ];
 
-const GENDER: Record<string, string> = { male: "masculina", female: "femenina", neutral: "neutra" };
 const DEFAULT_TEXT = "Siente la frecuencia. Vive la música. ¡Esto es StereoFace Radio!";
 
 export function NodeBanner({ status }: { status: StudioStatus | null }) {
@@ -65,8 +68,8 @@ function Slider({ id, label, value, min, max, step, onChange, disabled, hint, fm
   );
 }
 
-function JobCard({ job, voices, onCancel, onReuse }: { job: JobView; voices: Map<string, VoiceView>; onCancel: (id: string) => void; onReuse: (job: JobView) => void }) {
-  const p = job.params as { text?: string; voiceId?: string; speed?: number; variations?: number };
+function JobCard({ job, voices, exportInfo, onCancel, onReuse, onChanged }: { job: JobView; voices: Map<string, VoiceView>; exportInfo: StudioStatus["export"] | undefined; onCancel: (id: string) => void; onReuse: (job: JobView) => void; onChanged: () => Promise<void> }) {
+  const p = job.params as { text?: string; voiceId?: string; speed?: number; variations?: number; stylePrompt?: string };
   const voice = p.voiceId ? voices.get(p.voiceId) : undefined;
   const active = job.status === "queued" || job.status === "running";
   const wavs = job.assets.filter((a) => a.format === "wav");
@@ -81,6 +84,7 @@ function JobCard({ job, voices, onCancel, onReuse }: { job: JobView; voices: Map
             {voice?.name ?? "Voz"} · {job.provider} · {new Date(job.createdAt).toLocaleString("es-CO")}
           </p>
           <p className="mt-1 line-clamp-2 max-w-[60ch]">{p.text}</p>
+          {p.stylePrompt && <p className="mono muted mt-1 line-clamp-2 max-w-[60ch] text-[0.74rem]">Estilo pedido: {p.stylePrompt}</p>}
         </div>
         <div className="flex items-center gap-2">
           <span className={`mono ${tone}`}>{STATUS_LABEL[job.status] ?? job.status}</span>
@@ -139,6 +143,7 @@ function JobCard({ job, voices, onCancel, onReuse }: { job: JobView; voices: Map
                     </a>
                   )}
                 </p>
+                <ApproveBar files={job.assets.filter((x) => x.variant === a.variant)} exportInfo={exportInfo} onDone={onChanged} />
               </li>
             );
           })}
@@ -171,6 +176,12 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
   const [variations, setVariations] = useState(1);
   const [seed, setSeed] = useState("");
   const [lufs, setLufs] = useState(-16);
+  const [stylePrompt, setStylePrompt] = useState("");
+  const [styleNotes, setStyleNotes] = useState<string[]>([]);
+  const [refs, setRefs] = useState<StyleRefView[]>([]);
+  const [styleRefId, setStyleRefId] = useState("");
+  const [matchLoudness, setMatchLoudness] = useState(true);
+  const [matchDuration, setMatchDuration] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -185,6 +196,23 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
     setJobs(j.jobs);
   }, []);
   usePolling(refresh, 2500);
+  const loadRefs = useCallback(async () => {
+    const r = await api<{ references: StyleRefView[] }>("/api/ai-studio/style-refs");
+    setRefs(r.references);
+  }, []);
+  usePolling(loadRefs, 30000);
+
+  function applyStyle() {
+    const s = suggestFromPrompt(stylePrompt);
+    if (s.speed != null) setSpeed(s.speed);
+    if (s.exaggeration != null) setExaggeration(s.exaggeration);
+    if (s.cfgWeight != null) setCfgWeight(s.cfgWeight);
+    if (s.gender && voice?.gender !== s.gender) {
+      const match = ordered.find((v) => v.gender === s.gender);
+      if (match) setVoiceId(match.id);
+    }
+    setStyleNotes(s.notes);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -192,6 +220,8 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
     setError(null);
     try {
       const body: Record<string, unknown> = { text, voiceId, language, speed, variations, targetLufs: lufs };
+      if (stylePrompt.trim()) body.stylePrompt = stylePrompt.trim();
+      if (styleRefId) Object.assign(body, { styleRefAssetId: styleRefId, matchLoudness, matchDuration });
       if (caps?.exaggeration) body.exaggeration = exaggeration;
       if (caps?.cfgWeight) body.cfgWeight = cfgWeight;
       if (seed.trim() !== "" && caps?.seed) body.seed = Number(seed);
@@ -214,8 +244,9 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
   }
 
   function reuse(job: JobView) {
-    const p = job.params as { text?: string; voiceId?: string; language?: string; speed?: number; exaggeration?: number; cfgWeight?: number; variations?: number; targetLufs?: number | null };
+    const p = job.params as { text?: string; voiceId?: string; language?: string; speed?: number; exaggeration?: number; cfgWeight?: number; variations?: number; targetLufs?: number | null; stylePrompt?: string };
     if (p.text) setText(p.text);
+    setStylePrompt(p.stylePrompt ?? "");
     if (p.voiceId) setVoiceId(p.voiceId);
     if (p.language) setLanguage(p.language);
     if (p.speed) setSpeed(p.speed);
@@ -260,24 +291,30 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
           </div>
 
           <div>
-            <label htmlFor="vs-voice" className="mono muted mb-1 block">
-              Voz
+            <label htmlFor="vs-style" className="mono muted mb-1 block">
+              Cómo quiero la voz (opcional)
             </label>
-            <div className="flex gap-2">
-              <select id="vs-voice" className="input min-w-0 flex-1" value={voiceId} onChange={(e) => setVoiceId(e.target.value)}>
-                {ordered.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.favorite ? "★ " : ""}
-                    {v.name} · {GENDER[v.gender] ?? v.gender} · {v.provider}
-                  </option>
-                ))}
-              </select>
-              {voice && (
-                <button type="button" className="btn" onClick={() => toggleFavorite(voice)} aria-pressed={voice.favorite} aria-label={voice.favorite ? "Quitar de favoritas" : "Guardar como favorita"}>
-                  {voice.favorite ? "★" : "☆"}
-                </button>
-              )}
+            <textarea id="vs-style" className="input" rows={3} maxLength={500} value={stylePrompt} onChange={(e) => setStylePrompt(e.target.value)} placeholder="Ej.: voz de hombre grave y cálida, enérgica, estilo locutor de radio, ritmo ágil" aria-describedby="vs-style-hint" />
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button type="button" className="btn" onClick={applyStyle} disabled={stylePrompt.trim() === ""}>
+                Aplicar sugerencias
+              </button>
+              <span id="vs-style-hint" className="mono muted text-[0.72rem]">
+                Ajusta velocidad, expresividad y género. El timbre y el acento los define la voz elegida.
+              </span>
             </div>
+            {styleNotes.length > 0 && (
+              <ul role="status" className="mono muted mt-2 grid gap-1 text-[0.74rem]">
+                {styleNotes.map((n) => (
+                  <li key={n}>• {n}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <span className="mono muted mb-1 block">Voz</span>
+            <VoicePicker voices={ordered} value={voiceId} onChange={setVoiceId} onFavorite={toggleFavorite} />
             {voice && <p className="mono muted mt-1 text-[0.78rem]">{voice.description || voice.accent}</p>}
           </div>
 
@@ -319,6 +356,7 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
               <input id="vs-seed" className="input w-full" inputMode="numeric" pattern="[0-9]*" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, "").slice(0, 10))} disabled={!caps?.seed} placeholder="Aleatoria" />
             </div>
           </div>
+          <StyleReference refs={refs} value={styleRefId} onChange={setStyleRefId} matchLoudness={matchLoudness} onMatchLoudness={setMatchLoudness} matchDuration={matchDuration} onMatchDuration={setMatchDuration} reload={loadRefs} />
           <Slider id="vs-lufs" label="Nivel de salida" value={lufs} min={-24} max={-12} step={0.5} onChange={setLufs} fmt={(v) => `${v.toFixed(1)} LUFS`} hint="−16 LUFS es el estándar de podcast/voz; el pico se limita a −1 dBTP." />
 
           {unavailable && (
@@ -345,7 +383,7 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
           ) : (
             <ul className="grid gap-3">
               {jobs.map((j) => (
-                <JobCard key={j.id} job={j} voices={voiceMap} onCancel={cancel} onReuse={reuse} />
+                <JobCard key={j.id} job={j} voices={voiceMap} exportInfo={status?.export} onCancel={cancel} onReuse={reuse} onChanged={refresh} />
               ))}
             </ul>
           )}

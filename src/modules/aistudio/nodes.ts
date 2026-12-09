@@ -4,7 +4,8 @@ import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
 import { recordAudit } from "@/modules/users/audit";
-import { NODE_OFFLINE_AFTER_SEC, isAiStudioEnabled } from "./config";
+import { NODE_OFFLINE_AFTER_SEC, exportSettings, isAiStudioEnabled } from "./config";
+import { describeDestination, exportConfigProblem } from "./export";
 import { createNodeSchema, nodeStatusSchema } from "./contracts";
 import { PROVIDERS } from "./providers";
 import { aiJobs, aiNodes, type NodeStatus } from "./schema";
@@ -96,11 +97,14 @@ export type StudioStatus = {
   queue: { queued: number; running: number };
   /** Proveedores realmente disponibles según el nodo en línea (si no hay nodo, ninguno). */
   providers: { id: string; name: string; available: boolean; reason: string | null }[];
+  /** A dónde se envían los audios aprobados (sin secretos). driver «off» = solo se marcan como aprobados. */
+  export: { driver: "off" | "folder" | "azure-blob"; destination: string | null; problem: string | null };
 };
 
 export async function getStudioStatus(db: Db, actor: Actor | null): Promise<StudioStatus> {
   requireEnabled();
   assertCan(actor, "aistudio:read");
+  const cfg = exportSettings();
   const nodes = (await db.select().from(aiNodes).where(isNull(aiNodes.revokedAt)).orderBy(desc(aiNodes.lastSeenAt))).map((r) => toView(r));
   const counts = await db.select({ status: aiJobs.status, n: count() }).from(aiJobs).where(sql`${aiJobs.status} in ('queued','running')`).groupBy(aiJobs.status);
   const online = nodes.filter((n) => n.online);
@@ -120,5 +124,6 @@ export async function getStudioStatus(db: Db, actor: Actor | null): Promise<Stud
     nodes,
     queue: { queued: counts.find((c) => c.status === "queued")?.n ?? 0, running: counts.find((c) => c.status === "running")?.n ?? 0 },
     providers,
+    export: { driver: cfg.driver, destination: describeDestination(cfg), problem: exportConfigProblem(cfg) },
   };
 }

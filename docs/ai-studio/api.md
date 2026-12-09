@@ -12,6 +12,9 @@ Todas bajo `/api/ai-studio`. Respuestas JSON con `cache-control: no-store`; erro
 | `GET /assets/:id[?download=1]` | Audio con `Range`; `DELETE` borra fila y archivo |
 | `GET /voices` · `POST /voices` | Biblioteca · voz desde muestra (multipart: `sample`, `name`, `gender`, `language`, `accent`, `description`, `consentHolder`, `consentStatement`, `consentConfirmed=true`) |
 | `PATCH /voices/:id` · `DELETE /voices/:id` | `{favorite}` · eliminar voz de muestra permanentemente |
+| `POST /assets/:id/approve` | `{category: jingle|comercial|locucion|otro, name?}` → aprueba la versión (WAV+MP3) y, si hay destino, la envía; devuelve el estado por archivo (`done`/`failed`/`skipped`). Reintentable |
+| `GET /style-refs` · `POST /style-refs` | Jingles de referencia · subir (multipart: `audio` MP3/WAV ≤ 25 MB, `name`, `rightsConfirmed=true`) |
+| `DELETE /style-refs/:id` | Borra la referencia (fila y archivo) |
 | `POST /nodes` · `DELETE /nodes/:id` | Crear (devuelve `token` una vez) · revocar |
 
 Códigos: 400 validación · 401 sin sesión · 403 permiso/origen · 404 · 409 estado · 413 tamaño · 429 cola llena.

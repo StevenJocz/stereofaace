@@ -161,6 +161,26 @@ def load_reference(src: Path, dst: Path, ffmpeg: str, max_seconds: int = 40, sr:
     return seconds
 
 
+@dataclass
+class StyleReference:
+    duration: float
+    lufs: Optional[float]
+
+
+def analyze_style_reference(src: Path, dst: Path, ffmpeg: str, max_seconds: int = 300) -> StyleReference:
+    """Mide un audio de ejemplo (jingle): duración y nivel LUFS. No extrae su voz ni su música."""
+    run_ffmpeg(["-i", str(src), "-t", str(max_seconds), "-ac", "1", "-ar", "24000", "-vn", str(dst)], ffmpeg)
+    y, rate = sf.read(dst, dtype="float32")
+    y = to_mono(y)
+    seconds = len(y) / rate
+    if seconds < 1:
+        raise AudioError(f"El audio de referencia dura {seconds:.1f} s; se necesita al menos 1 s.")
+    m = measure(y, rate)
+    if m.lufs is None:
+        raise AudioError("El audio de referencia está en silencio o es demasiado corto para medir su nivel.")
+    return StyleReference(seconds, m.lufs)
+
+
 def validate_output(path: Path, expect_min_seconds: float = 0.3) -> dict:
     """Comprobación técnica del archivo final antes de subirlo."""
     info = sf.info(path)

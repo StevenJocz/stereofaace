@@ -1,6 +1,7 @@
 import type { Db } from "@/lib/db";
 import type { Actor } from "@/lib/rbac";
-import { deleteAsset, parseRange, readAssetForAdmin, readReferenceForNode, storeNodeAsset } from "./assets";
+import { approveAsset } from "./approval";
+import { createStyleReference, deleteAsset, deleteStyleReference, listStyleReferences, parseRange, readAssetForAdmin, readReferenceForNode, storeNodeAsset } from "./assets";
 import { MAX_ASSET_BYTES, MAX_REFERENCE_BYTES } from "./config";
 import { cancelJob, claimJob, completeJob, createTtsJob, failJob, getJob, listJobs, recoverStaleJobs, renewLease, reportProgress } from "./jobs";
 import { adminGuard, json, nodeGuard, readBody, reply } from "./http";
@@ -190,4 +191,35 @@ export const nodeReferenceHandler = (db: Db, request: Request, assetId: string, 
     if (!uuid.safeParse(assetId).success) return badId();
     const file = await readReferenceForNode(db, node.id, assetId, root);
     return new Response(new Uint8Array(file.bytes), { headers: { "content-type": file.mime, "content-length": String(file.bytes.length), "cache-control": "private, no-store" } });
+  });
+
+// ------------------------------------------------------------ aprobar y enviar / audio de referencia de estilo
+
+export const assetApproveHandler = (db: Db, actor: Actor | null, request: Request, id: string, root?: string) =>
+  adminGuard(actor, request, async () => {
+    if (!uuid.safeParse(id).success) return badId();
+    const body = await readJson(request);
+    return json({ result: await approveAsset(db, actor, id, body, root) });
+  });
+
+export const styleRefsListHandler = (db: Db, actor: Actor | null, request: Request) =>
+  adminGuard(actor, request, async () => json({ references: await listStyleReferences(db, actor) }));
+
+export const styleRefCreateHandler = (db: Db, actor: Actor | null, request: Request, root?: string) =>
+  adminGuard(actor, request, async () => {
+    const declared = Number(request.headers.get("content-length"));
+    if (!Number.isFinite(declared) || declared <= 0) return reply(411, "Falta el tamaño del contenido.");
+    if (declared > MAX_REFERENCE_BYTES + 64 * 1024) return reply(413, "El contenido es demasiado grande.");
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("audio");
+    if (!form || !(file instanceof File)) return reply(400, "Adjunta el audio de referencia (MP3 o WAV).");
+    const meta = { name: form.get("name"), rightsConfirmed: form.get("rightsConfirmed") === "true" };
+    return json({ reference: await createStyleReference(db, actor, meta, file, root) }, 201);
+  });
+
+export const styleRefDeleteHandler = (db: Db, actor: Actor | null, request: Request, id: string, root?: string) =>
+  adminGuard(actor, request, async () => {
+    if (!uuid.safeParse(id).success) return badId();
+    await deleteStyleReference(db, actor, id, root);
+    return json({ ok: true });
   });
