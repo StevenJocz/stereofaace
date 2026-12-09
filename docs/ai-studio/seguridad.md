@@ -1,0 +1,19 @@
+# Seguridad
+
+| Riesgo | Control (dónde) |
+|---|---|
+| Acceso de no administradores | Recurso RBAC `aistudio` solo para `admin`/`superadmin` (`src/lib/rbac.ts`). **Cada servicio** vuelve a llamar `assertCan` (no solo la interfaz); las páginas usan `requirePermission` y 404 si el módulo está apagado. Prueba que recorre los 7 roles. |
+| CSRF en mutaciones del admin | `sameOrigin` (cabecera `Origin`) + cookie SameSite=Lax (`adminGuard`). |
+| Nodo suplantado | Token de 256 bits (`sfn_…`), solo se guarda su **SHA-256**, se muestra una vez, revocable al instante (se comprueba en cada petición). El nodo solo conecta por HTTPS (HTTP solo localhost). |
+| Nodo que toca trabajos ajenos | Toda ruta del nodo verifica `job.nodeId === nodo`; subir audio exige trabajo `running` suyo y no cancelado. |
+| Descarga de muestras de voz | Solo el nodo con un trabajo `running` que use esa voz; el administrador no las recibe por la ruta de audios; verificación sha256 en el nodo. |
+| Archivos maliciosos | El contenido se valida por **firma/cabecera** (WAV parseado, MP3, audio de muestra), con límites de tamaño comprobados por `Content-Length` y durante la lectura. Claves de almacenamiento uuid (sin rutas del cliente). Escritura atómica. |
+| Inyección de comandos | FFmpeg se invoca con **lista de argumentos** (sin shell); los valores (bitrate, velocidad) se validan; el texto del usuario nunca llega a un comando. Prueba incluida. |
+| Abuso / saturación | Texto ≤1500, ≤4 versiones, cola ≤25, cuerpos JSON ≤64 KB, audios ≤80 MB, muestras ≤25 MB; límite de tasa de Nginx. |
+| Clonación sin permiso | Crear una voz de muestra exige nombre del propietario, declaración de ≥20 caracteres y casilla de confirmación; queda `consent_by/at`. Eliminación **permanente** de muestra y registro. Auditoría de cada acción (`aistudio.*`). |
+| Privacidad | Audios y muestras en volumen privado, servidos con `Cache-Control: private, no-store` y `nosniff`; nada se publica automáticamente. |
+| Secretos | Token del nodo solo en `.env` del PC (ignorado por Git). Ningún modelo, peso, audio o secreto está en Git (`.gitignore`). |
+| API local del nodo | Solo `127.0.0.1`, rechaza `Host` no local (anti DNS-rebinding), sin CORS. |
+| Marca de agua | Chatterbox inserta una marca inaudible (PerTh) en sus audios; no se elimina. |
+
+**Pendiente (Fase 7):** limitación de tasa por usuario en las rutas de creación, rotación de tokens con caducidad, y alerta de disco.

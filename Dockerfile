@@ -36,7 +36,7 @@ COPY --from=builder --chown=app:app /app/public ./public
 COPY --from=builder --chown=app:app /app/drizzle ./drizzle
 COPY --from=builder --chown=app:app /app/dist/migrate.mjs ./migrate.mjs
 # El volumen nombrado de medios se inicializa con este directorio, conservando la titularidad del usuario no privilegiado.
-RUN mkdir -p /data/media && chown app:app /data/media
+RUN mkdir -p /data/media /data/ai-studio && chown app:app /data/media /data/ai-studio
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

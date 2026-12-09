@@ -52,3 +52,17 @@ dist/
 /infra/certbot/
 /backups/
 .superpowers/
+
+# AI Studio: modelos, pesos, trabajo temporal y entornos NUNCA van a Git
+/ai-studio/node/models/
+/ai-studio/node/work/
+/ai-studio/node/out/
+/ai-studio/node/.venv/
+/ai-studio/node/.env
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+*.safetensors
+*.ckpt
+*.gguf

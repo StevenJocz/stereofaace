@@ -21,6 +21,7 @@ export type Resource =
   | "station"
   | "studio"
   | "space"
+  | "aistudio"
   | "audit"
   | "dashboard";
 
@@ -46,6 +47,8 @@ const ALL_RESOURCES: Resource[] = [
   "station",
   "studio",
   "space",
+  // AI Studio: herramienta privada de producción de audio. Solo administrador y superadministrador (ver MATRIX).
+  "aistudio",
 ];
 const ALL_ACTIONS: Action[] = ["read", "create", "update", "delete", "publish", "review", "manage", "verify"];
 

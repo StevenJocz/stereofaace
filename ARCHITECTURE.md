@@ -174,3 +174,7 @@ Drizzle + PostgreSQL. Con `DATABASE_URL` usa `pg`; sin ella, en desarrollo usa *
 - **SEO por artículo:** título, descripción, canónica, `noindex`, Open Graph, JSON-LD `NewsArticle` y `BreadcrumbList`, migas de pan.
 - **Público:** `/noticias` (categorías, búsqueda de texto completo en español, paginación) y `/noticias/[slug]` (portada, titular, bajada, firma, fecha, tiempo de lectura, cuerpo en serif, etiquetas, compartir, fuentes y referencias, relacionados). La portada enlaza a estas páginas.
 - **Administración:** `/admin/articulos` (filtros, paginación), `/admin/articulos/nuevo`, `/admin/articulos/[id]`.
+
+## 13. AI Studio (módulo privado de producción de audio)
+
+Herramienta interna solo para administradores; arquitectura, decisiones y seguridad en `docs/ai-studio/`. Resumen: módulo `src/modules/aistudio` + rutas `/api/ai-studio` + panel `/admin/ai-studio`; cola en PostgreSQL (`ai_jobs`, lease de 90 s, `SKIP LOCKED`) en vez de Redis; un nodo Python (`ai-studio/node`, FastAPI + PyTorch) en el PC con GPU consulta el servidor por HTTPS saliente con un token revocable; los audios van a un volumen privado (`AI_STUDIO_ROOT`), nunca a `/data/media`. Se apaga con `AI_STUDIO_ENABLED`.

@@ -68,6 +68,16 @@ server {
         proxy_pass http://web:3000;
     }
 
+    # AI Studio: el nodo de IA sube audios (WAV 24 bits) y el administrador sube muestras de voz.
+    # Solo estas rutas admiten cuerpos grandes; el resto del sitio sigue limitado a 2 MB.
+    location /api/ai-studio/ {
+        client_max_body_size 80m;
+        proxy_request_buffering on;
+        limit_req zone=general burst=60 nodelay;
+        include /etc/nginx/conf.d/proxy_params.inc;
+        proxy_pass http://web:3000;
+    }
+
     location / {
         limit_req zone=general burst=60 nodelay;
         include /etc/nginx/conf.d/proxy_params.inc;

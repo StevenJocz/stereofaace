@@ -9,6 +9,7 @@ import { AdminSidebar } from "@/ui/admin/AdminSidebar";
 import { OnAirBar } from "@/ui/studio/OnAirBar";
 import { PersistentStudio } from "@/ui/studio/PersistentStudio";
 import { ADMIN_NAV } from "@/ui/admin/nav";
+import { isAiStudioEnabled } from "@/modules/aistudio/config";
 
 async function logoutAction() {
   "use server";
@@ -21,7 +22,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const groups = ADMIN_NAV.map((g) => ({
     group: g.group,
-    items: g.items.filter((i) => can(user.role, i.permission)).map(({ href, label }) => ({ href, label })),
+    items: g.items
+      .filter((i) => can(user.role, i.permission) && (isAiStudioEnabled() || !i.href.startsWith("/admin/ai-studio")))
+      .map(({ href, label }) => ({ href, label })),
   })).filter((g) => g.items.length > 0);
   const db = await getDb();
   // Todas las cuentas del equipo tienen acceso a su Space desde el administrador.

@@ -1,0 +1,26 @@
+# Plan de implementación
+
+Alcance: herramienta interna de administradores. **Eliminado del plan original:** suscripciones, créditos, facturación, usuarios externos, marketplace, API pública y comercialización.
+
+| Fase | Entrega | Estado |
+|---|---|---|
+| 1 | Fundamentos + **Voice Studio**: servicio Python, detección de GPU, cola, TTS Kokoro/Chatterbox, UI, historial, WAV/MP3, biblioteca de voces con consentimiento | **Código completo; falta validar con GPU real en tu PC** |
+| 2 | **Jingle Studio**: plantillas, biblioteca de efectos, mezcla multipista, ducking, procesado vocal, masterización con Pedalboard, exportación | Pendiente |
+| 3 | Clonación autorizada completa (grabar desde micrófono, limpieza con DeepFilterNet, análisis de calidad) y **Brand Studio** | Parcial: la voz desde muestra con consentimiento ya existe (Fase 1) |
+| 4 | **Audio Editor** multipista no destructivo (WaveSurfer.js + Web Audio) | Pendiente |
+| 5 | **Music Studio** (ACE-Step), **Sound Effects** (Stable Audio Open), **Stem Splitter** (Demucs) | Pendiente |
+| 6 | **AI Producer** (planificador con LLM local vía Ollama → plan JSON validado → orquestación) | Pendiente |
+| 7 | Integración con la radio (AzuraCast: enviar jingles aprobados a la biblioteca/Cart Wall), limpieza de disco, monitoreo | Pendiente |
+
+## Criterios de aceptación de la Fase 1
+
+1. Generar «Siente la frecuencia. Vive la música. ¡Esto es StereoFace Radio!» con voz masculina, grave, cálida, natural (idealmente acento colombiano) → **evaluación auditiva tuya**, no solo métricas.
+2. Registrar en `pruebas.md`: tiempo de generación, RTF, VRAM pico, RAM, formato del audio.
+3. Nodo desconectado → trabajos pendientes + aviso visible; al conectarse se procesan solos.
+4. Cancelar a mitad, reintentar tras apagar el nodo, y OOM recuperable.
+
+## Siguiente: Fase 2 (Jingle Studio) — diseño previsto
+
+- Nuevo `kind: "jingle"` en `JOB_KINDS`; el nodo mezcla: pista de voz (de Voice Studio, reutilizable por id) + cama musical + efectos, **cada una como stem** y un proyecto JSON (pistas, clips, ganancias, automatización) que luego abre el editor (Fase 4).
+- Sincronía: detectar fin de frase (silencios del TTS) para alinear golpes/transiciones al beat; ducking por envolvente de la voz; masterización Pedalboard (EQ, compresor, limitador) + LUFS por preset (radio −16/−14, streaming −14, podcast −16).
+- La música inicial viene de plantillas procedurales y de la biblioteca de efectos con licencia verificada; ACE-Step entra en la Fase 5.

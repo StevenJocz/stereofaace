@@ -1,0 +1,24 @@
+{
+  "id": "3f2b1c9e-5a44-4f0e-9d3c-0a1b2c3d4e5f",
+  "kind": "tts",
+  "provider": "kokoro",
+  "attempt": 1,
+  "params": {
+    "text": "Siente la frecuencia. Vive la música. ¡Esto es StereoFace Radio!",
+    "voiceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "language": "es-CO",
+    "speed": 1,
+    "variations": 2,
+    "sentencePauseMs": 250,
+    "targetLufs": -16
+  },
+  "voice": {
+    "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "provider": "kokoro",
+    "providerVoice": "em_alex",
+    "referenceAssetId": null,
+    "referenceSha256": null,
+    "defaults": {}
+  },
+  "leaseSeconds": 90
+}

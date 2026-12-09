@@ -1,0 +1,10 @@
+# Modelos (necesitan PyTorch con CUDA 12.8+ para la RTX 5060 Ti / Blackwell, sm_120).
+# NO instales torch desde aquí: usa scripts/install-windows.ps1, que lo toma del índice cu128 y verifica sm_120.
+kokoro>=0.9.4
+misaki[es]>=0.9.4
+# Chatterbox fija versiones antiguas de torch en sus dependencias; se instala con --no-deps (lo hace el script).
+# chatterbox-tts
+transformers
+huggingface_hub
+safetensors
+librosa

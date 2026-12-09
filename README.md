@@ -12,6 +12,7 @@ Stack: Next.js 16 (App Router, Cache Components, salida `standalone`), React 19,
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Decisiones, modelo de datos, seguridad, radio, autenticación, CMS. |
 | [PROGRESS.md](PROGRESS.md) | Estado real: qué está hecho y verificado, qué no, limitaciones. |
 | [docs/01-direccion-artistica.md](docs/01-direccion-artistica.md) | Dirección de arte («Neon Signal»). |
+| [docs/ai-studio/](docs/ai-studio/README.md) | AI Studio: estudio privado de audio con IA (nodo con GPU, modelos, instalación, estado). |
 
 ## Desarrollo local
 
