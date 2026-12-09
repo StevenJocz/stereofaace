@@ -20,12 +20,17 @@ def _factories(settings: Settings) -> dict[str, Callable[[], TTSProvider]]:
 
         return ChatterboxProvider(settings.allow_model_download)
 
+    def voicebox() -> TTSProvider:
+        from .voicebox import VoiceboxProvider
+
+        return VoiceboxProvider(settings.voicebox_url, settings.voicebox_model, settings.voicebox_voice, settings.voicebox_timeout_sec)
+
     def mock() -> TTSProvider:
         from .mock import MockProvider
 
         return MockProvider()
 
-    return {"kokoro": kokoro, "chatterbox": chatterbox, "mock": mock}
+    return {"kokoro": kokoro, "chatterbox": chatterbox, "voicebox": voicebox, "mock": mock}
 
 
 def build_providers(settings: Settings) -> dict[str, TTSProvider]:

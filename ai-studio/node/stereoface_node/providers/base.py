@@ -20,6 +20,8 @@ class SynthRequest:
     cfg_weight: Optional[float] = None
     temperature: Optional[float] = None
     seed: Optional[int] = None
+    #: Descripción en lenguaje natural de cómo debe sonar la voz (solo la usan los motores que la aceptan).
+    instructions: Optional[str] = None
 
 
 class TTSProvider(ABC):
@@ -32,6 +34,8 @@ class TTSProvider(ABC):
     vram_mb: int = 0
     #: `True` si el modelo cambia la velocidad por sí mismo; si no, el ejecutor la aplica con FFmpeg.
     native_speed: bool = False
+    #: `True` si el motor acepta instrucciones de estilo en texto (prompt de voz).
+    supports_instructions: bool = False
     sample_rate: int = 24000
 
     @abstractmethod

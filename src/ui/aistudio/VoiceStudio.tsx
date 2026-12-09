@@ -300,7 +300,7 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
                 Aplicar sugerencias
               </button>
               <span id="vs-style-hint" className="mono muted text-[0.72rem]">
-                Ajusta velocidad, expresividad y género. El timbre y el acento los define la voz elegida.
+                {caps?.instructions ? "Con esta voz (Voicebox) el texto también se envía como instrucción de estilo." : "Ajusta velocidad, expresividad y género. El timbre y el acento los define la voz elegida."}
               </span>
             </div>
             {styleNotes.length > 0 && (

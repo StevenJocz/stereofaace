@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     heartbeat_sec: float = 10.0
     http_timeout_sec: float = 60.0
 
+    # Voicebox (opcional: añadir "voicebox" a ENABLED_PROVIDERS). Sin autenticación: solo loopback.
+    voicebox_url: str = "http://127.0.0.1:17493"
+    voicebox_model: str = ""
+    voicebox_voice: str = ""
+    voicebox_timeout_sec: float = 300.0
+
     local_host: str = "127.0.0.1"
     local_port: int = 8765
 
@@ -41,6 +47,14 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_url(cls, v: str) -> str:
         return v.strip().rstrip("/")
+
+    @field_validator("voicebox_url")
+    @classmethod
+    def _voicebox_is_loopback(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if urlparse(v).hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise ValueError("VOICEBOX_URL debe ser de este mismo PC (127.0.0.1): Voicebox no tiene autenticación.")
+        return v
 
     @model_validator(mode="after")
     def _check_transport(self) -> "Settings":

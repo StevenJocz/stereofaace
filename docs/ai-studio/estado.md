@@ -45,3 +45,4 @@ Rama: `feature/ai-studio` (sin fusionar, sin desplegar). Módulo apagado por def
 - Aprobar y enviar a la biblioteca de **AzuraCast** (destino principal; reutiliza el cliente y la clave de «Ajustes del estudio»), o a carpeta / Azure Blob; apagado por defecto. Probado con AzuraCast, carpeta y Azure **simulados**; **no probado contra el AzuraCast real** (hace falta activar `AI_STUDIO_EXPORT_DRIVER=azuracast` y una clave con permiso de biblioteca).
 - Migración `0020_ai_studio_approval` (columnas nuevas en `ai_assets`).
 - Pendiente de ejecutar en el PC con GPU: las pruebas Python nuevas del audio de referencia (necesitan FFmpeg).
+- Proveedor opcional `voicebox` (cliente de la API local de Voicebox, con `instructions` para el prompt de voz). Escrito según su documentación oficial y probado con un servidor simulado; **no probado contra Voicebox real**. Pruebas Python sin ejecutar (sin Python en esta máquina).

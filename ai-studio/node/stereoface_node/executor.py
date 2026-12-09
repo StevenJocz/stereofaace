@@ -106,6 +106,7 @@ class Executor:
                             exaggeration=params.exaggeration if params.exaggeration is not None else defaults.get("exaggeration"),
                             cfg_weight=params.cfgWeight if params.cfgWeight is not None else defaults.get("cfgWeight"),
                             temperature=params.temperature, seed=seed + i,
+                            instructions=params.stylePrompt if provider.supports_instructions else None,
                         )
                         wav = provider.synthesize(req, cancel)
                         check()

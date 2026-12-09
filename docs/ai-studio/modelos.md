@@ -50,12 +50,22 @@ Hacen falta builds de PyTorch con **CUDA 12.8 o superior** (índice `cu128`); lo
 - [Demucs](https://github.com/facebookresearch/demucs)
 - [PyTorch sm_120 (foro)](https://discuss.pytorch.org/t/pytorch-support-for-sm120/216099)
 
-## Voicebox (jamiepine/voicebox) como motor alternativo — por evaluar
+## Voicebox (jamiepine/voicebox) como motor alternativo — proveedor escrito, sin probar en vivo
 
-[Voicebox](https://github.com/jamiepine/voicebox) es un estudio de voz **local y de código abierto (MIT)** con API REST y servidor MCP; agrupa varios motores (Qwen3-TTS, Chatterbox Multilingual/Turbo, Kokoro, LuxTTS, TADA) y gestiona perfiles de voz. Es en buena parte lo mismo que ya usa el nodo (Chatterbox y Kokoro), con más motores.
+[Voicebox](https://github.com/jamiepine/voicebox) es un estudio de voz **local y de código abierto** con API REST y servidor MCP; agrupa varios motores y gestiona perfiles de voz. **No sustituye a AI Studio** (cola, aprobación, consentimiento, envío a AzuraCast y auditoría siguen en StereoFace): es un proveedor más del nodo, `voicebox`, un cliente HTTP delgado hacia su API local (`ai-studio/node/stereoface_node/providers/voicebox.py`). Opcional: se activa añadiendo `voicebox` a `ENABLED_PROVIDERS`.
 
-**Idea de integración:** no sustituye a AI Studio (cola, aprobación, consentimiento, envío a AzuraCast, auditoría siguen en StereoFace); sería un proveedor más del nodo, `voicebox`, un cliente HTTP delgado hacia su API local (`127.0.0.1`). Así se aprovechan sus motores sin reescribir la carga de modelos.
+**Verificado en su documentación oficial (versión 0.7, dic-2026):**
+- API en `http://127.0.0.1:17493`, solo loopback y **sin autenticación** (por eso el nodo se niega a hablar con otra dirección). Escucha solo mientras su aplicación de escritorio está abierta.
+- `POST /v1/audio/speech` (compatible con OpenAI): `model`, `voice`, `input` (≤ 10 000), `response_format` (wav…), `speed` (0.25–4), **`instructions`** → devuelve el audio en la misma respuesta. `GET /v1/audio/voices` lista perfiles y voces. Usamos `instructions` para el prompt «cómo quiero la voz» (el único motor donde ese prompt sí es una instrucción real).
+- Windows: instalador MSI; en NVIDIA descarga su binario CUDA desde la aplicación.
+- Español confirmado en: Qwen3-TTS (10 idiomas), TADA 3B y Kokoro. **No confirmado** en Chatterbox Multilingual (23 idiomas sin lista), CustomVoice, VoiceDesign ni OmniVoice. Su propia ficha avisa que Resemble considera Chatterbox «retirado».
+- Licencias: código MIT, pero **los binarios distribuidos incluyen componentes GPL-3.0** (se usa como proceso aparte por HTTP, sin enlazarlo). Pesos: Qwen3-TTS, Kokoro y LuxTTS Apache-2.0; Chatterbox MIT; **TADA: Llama 3.2** (uso comercial con sus condiciones); **OmniVoice: CC-BY-NC → no usar** en la radio.
 
-**Sin verificar (hay que probarlo en el PC con GPU antes de escribir el proveedor):** puerto y endpoints exactos de la API (las fuentes discrepan: 17493 / 8000), si hay build para Windows o solo desde código fuente, calidad del **español** de cada motor (se anuncian 23 idiomas sin detallar), consumo de VRAM en 8 GB, licencia de los pesos de cada motor (la del programa es MIT; **no** implica que lo sea la de cada modelo, p. ej. Qwen3-TTS) y cómo gestiona la memoria si convive con nuestro `ModelManager` (conviene que solo uno de los dos cargue modelos a la vez).
+**Sin verificar (probar en el PC con GPU):**
+- Valores exactos de `model` y `voice` por motor (por eso son configurables: `VOICEBOX_MODEL`, `VOICEBOX_VOICE`; si la voz no existe, el error lista las que ofrece).
+- RTX 5060 Ti (Blackwell): su documentación dice que soporta sm_120 pero hay usuarios con el error `cudaErrorNoKernelImageForDevice` en instalaciones actualizadas; si falla, cae a CPU.
+- VRAM por motor (solo da tamaños de descarga) y convivencia con Chatterbox/Kokoro del nodo en 8 GB: **usa un motor a la vez** (Voicebox y el nodo no se coordinan la VRAM).
+- Calidad del español y velocidad con la frase de aceptación; si el campo `language` hace falta en este endpoint (no figura entre sus campos).
+- No hay cancelación real en Voicebox: al cancelar, el nodo corta la conexión pero Voicebox puede terminar lo que ya empezó.
 
-**Regla que no cambia:** una voz clonada desde una muestra exige el consentimiento registrado en «Voces», se use el motor que se use.
+**Consentimiento:** una voz clonada **dentro de Voicebox** no pasa por el registro de «Voces» de StereoFace. Para clonar voces con trazabilidad, regístralas en StereoFace (Chatterbox) o anota la autorización antes de usarlas.
