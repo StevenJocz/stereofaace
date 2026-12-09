@@ -5,11 +5,12 @@ import { PageHead } from "@/ui/admin/fields";
 import { requireAiStudio } from "./guard";
 
 const TOOLS: { href: string; name: string; text: string; ready: boolean }[] = [
-  { href: "/admin/ai-studio/voz", name: "Voice Studio", text: "Texto a voz con varias versiones, vista previa y descarga WAV/MP3.", ready: true },
+  { href: "/admin/ai-studio/voz", name: "Voice Studio", text: "Texto a voz con varias versiones, vista previa, aprobación y envío a la radio.", ready: true },
+  { href: "/admin/ai-studio/jingle", name: "Jingle Studio", text: "Locución sobre tu música con ducking automático.", ready: true },
+  { href: "/admin/ai-studio/editor", name: "Editor de audio", text: "Recorte, fundidos, ganancia y sonoridad LUFS.", ready: true },
   { href: "/admin/ai-studio/voces", name: "Voces", text: "Biblioteca, favoritas y voces desde una muestra con consentimiento.", ready: true },
-  { href: "#", name: "Jingle Studio", text: "Identificadores, sweepers y cuñas con música y efectos.", ready: false },
-  { href: "#", name: "Music Studio · Efectos · Editor · Mastering · Stems", text: "Fases 4 y 5 del plan.", ready: false },
-  { href: "#", name: "AI Producer", text: "Una instrucción en lenguaje natural, una producción completa.", ready: false },
+  { href: "/admin/ai-studio/marcas", name: "Marcas", text: "Voz, ritmo y nivel de cada emisora o cliente, listos para aplicar.", ready: true },
+  { href: "/admin/ai-studio/modulos", name: "Música, efectos, stems y AI Producer", text: "Aún sin modelo: aquí está qué falta, la licencia y la VRAM de cada uno.", ready: false },
 ];
 
 export default async function AiStudioHome() {
@@ -51,16 +52,12 @@ export default async function AiStudioHome() {
         {TOOLS.map((t) => (
           <li key={t.name} className="flex flex-wrap items-baseline justify-between gap-2 py-3">
             <div>
-              {t.ready ? (
-                <Link href={t.href} className="display text-[1.15rem] underline decoration-[var(--accent)] underline-offset-4">
-                  {t.name}
-                </Link>
-              ) : (
-                <span className="display muted text-[1.15rem]">{t.name}</span>
-              )}
+              <Link href={t.href} className="display text-[1.15rem] underline decoration-[var(--accent)] underline-offset-4">
+                {t.name}
+              </Link>
               <p className="muted text-[0.85rem]">{t.text}</p>
             </div>
-            <span className="mono muted">{t.ready ? "Disponible" : "Próximamente"}</span>
+            <span className="mono muted">{t.ready ? "Disponible" : "Sin modelo aún"}</span>
           </li>
         ))}
       </ul>

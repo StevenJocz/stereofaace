@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import type { BrandView } from "@/modules/aistudio/brands";
 import { PROVIDERS } from "@/modules/aistudio/providers";
 import { suggestFromPrompt } from "@/modules/aistudio/style";
 import { ApproveBar } from "./ApproveBar";
@@ -163,20 +164,22 @@ function JobCard({ job, voices, exportInfo, onCancel, onReuse, onChanged }: { jo
   );
 }
 
-export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
+export function VoiceStudio({ initialVoices, brands = [], initialBrandId }: { initialVoices: VoiceView[]; brands?: BrandView[]; initialBrandId?: string }) {
+  const initBrand = brands.find((b) => b.id === initialBrandId);
+  const [brandId, setBrandId] = useState(initBrand?.id ?? "");
   const [voices, setVoices] = useState(initialVoices);
   const [jobs, setJobs] = useState<JobView[]>([]);
   const [status, setStatus] = useState<StudioStatus | null>(null);
-  const [text, setText] = useState(DEFAULT_TEXT);
-  const [voiceId, setVoiceId] = useState(initialVoices.find((v) => v.provider === "chatterbox" && v.source === "reference")?.id ?? initialVoices.find((v) => v.provider === "kokoro" && v.gender === "male")?.id ?? initialVoices[0]?.id ?? "");
-  const [language, setLanguage] = useState("es-CO");
-  const [speed, setSpeed] = useState(1);
+  const [text, setText] = useState(initBrand?.sampleText || DEFAULT_TEXT);
+  const [voiceId, setVoiceId] = useState(initBrand?.voiceId ?? initialVoices.find((v) => v.provider === "chatterbox" && v.source === "reference")?.id ?? initialVoices.find((v) => v.provider === "kokoro" && v.gender === "male")?.id ?? initialVoices[0]?.id ?? "");
+  const [language, setLanguage] = useState(initBrand?.language ?? "es-CO");
+  const [speed, setSpeed] = useState(initBrand?.speed ?? 1);
   const [exaggeration, setExaggeration] = useState(0.5);
   const [cfgWeight, setCfgWeight] = useState(0.5);
   const [variations, setVariations] = useState(1);
   const [seed, setSeed] = useState("");
-  const [lufs, setLufs] = useState(-16);
-  const [stylePrompt, setStylePrompt] = useState("");
+  const [lufs, setLufs] = useState(initBrand?.targetLufs ?? -16);
+  const [stylePrompt, setStylePrompt] = useState(initBrand?.stylePrompt ?? "");
   const [styleNotes, setStyleNotes] = useState<string[]>([]);
   const [refs, setRefs] = useState<StyleRefView[]>([]);
   const [styleRefId, setStyleRefId] = useState("");
@@ -191,7 +194,7 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
   const providerState = status?.providers.find((p) => p.id === voice?.provider);
 
   const refresh = useCallback(async () => {
-    const [s, j] = await Promise.all([api<{ status: StudioStatus }>("/api/ai-studio/status"), api<{ jobs: JobView[] }>("/api/ai-studio/jobs")]);
+    const [s, j] = await Promise.all([api<{ status: StudioStatus }>("/api/ai-studio/status"), api<{ jobs: JobView[] }>("/api/ai-studio/jobs?kind=tts")]);
     setStatus(s.status);
     setJobs(j.jobs);
   }, []);
@@ -201,6 +204,18 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
     setRefs(r.references);
   }, []);
   usePolling(loadRefs, 30000);
+
+  function applyBrand(id: string) {
+    setBrandId(id);
+    const b = brands.find((x) => x.id === id);
+    if (!b) return;
+    if (b.voiceId && voices.some((v) => v.id === b.voiceId)) setVoiceId(b.voiceId);
+    setLanguage(b.language);
+    setSpeed(b.speed);
+    setLufs(b.targetLufs);
+    setStylePrompt(b.stylePrompt);
+    if (b.sampleText) setText(b.sampleText);
+  }
 
   function applyStyle() {
     const s = suggestFromPrompt(stylePrompt);
@@ -280,6 +295,22 @@ export function VoiceStudio({ initialVoices }: { initialVoices: VoiceView[] }) {
           <h2 id="composer-title" className="display t-l !text-[1.3rem]">
             Locución
           </h2>
+          {brands.length > 0 && (
+            <div>
+              <label htmlFor="vs-brand" className="mono muted mb-1 block">
+                Marca (opcional)
+              </label>
+              <select id="vs-brand" className="input w-full" value={brandId} onChange={(e) => applyBrand(e.target.value)}>
+                <option value="">Sin marca</option>
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <p className="mono muted mt-0.5 text-[0.72rem]">Rellena voz, idioma, velocidad, estilo y sonoridad; puedes retocarlos después.</p>
+            </div>
+          )}
           <div>
             <label htmlFor="vs-text" className="mono muted mb-1 block">
               Texto exacto

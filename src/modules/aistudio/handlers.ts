@@ -1,6 +1,8 @@
 import type { Db } from "@/lib/db";
 import type { Actor } from "@/lib/rbac";
 import { approveAsset } from "./approval";
+import { createBrand, deleteBrand, listBrands, updateBrand } from "./brands";
+import { deleteCreation, saveCreation } from "./creations";
 import { createStyleReference, deleteAsset, deleteStyleReference, listStyleReferences, parseRange, readAssetForAdmin, readReferenceForNode, storeNodeAsset } from "./assets";
 import { MAX_ASSET_BYTES, MAX_REFERENCE_BYTES } from "./config";
 import { cancelJob, claimJob, completeJob, createTtsJob, failJob, getJob, listJobs, recoverStaleJobs, renewLease, reportProgress } from "./jobs";
@@ -31,7 +33,10 @@ export const statusHandler = (db: Db, actor: Actor | null, request: Request) =>
   adminGuard(actor, request, async () => json({ status: await getStudioStatus(db, actor) }));
 
 export const jobsListHandler = (db: Db, actor: Actor | null, request: Request) =>
-  adminGuard(actor, request, async () => json({ jobs: await listJobs(db, actor) }));
+  adminGuard(actor, request, async () => {
+    const kind = new URL(request.url).searchParams.get("kind");
+    return json({ jobs: await listJobs(db, actor, 30, kind === "tts" || kind === "creation" ? kind : undefined) });
+  });
 
 export const jobCreateHandler = (db: Db, actor: Actor | null, request: Request) =>
   adminGuard(actor, request, async () => {
@@ -221,5 +226,51 @@ export const styleRefDeleteHandler = (db: Db, actor: Actor | null, request: Requ
   adminGuard(actor, request, async () => {
     if (!uuid.safeParse(id).success) return badId();
     await deleteStyleReference(db, actor, id, root);
+    return json({ ok: true });
+  });
+
+// ------------------------------------------------------------ creaciones del navegador y marcas
+
+export const creationCreateHandler = (db: Db, actor: Actor | null, request: Request, root?: string) =>
+  adminGuard(actor, request, async () => {
+    const declared = Number(request.headers.get("content-length"));
+    if (!Number.isFinite(declared) || declared <= 0) return reply(411, "Falta el tamaño del contenido.");
+    if (declared > 2 * MAX_ASSET_BYTES + 64 * 1024) return reply(413, "El contenido es demasiado grande.");
+    const form = await request.formData().catch(() => null);
+    const wav = form?.get("wav"), mp3 = form?.get("mp3");
+    if (!form || !(wav instanceof File) || !(mp3 instanceof File)) return reply(400, "Adjunta el WAV y el MP3.");
+    const meta = { name: form.get("name"), source: form.get("source"), lufs: form.get("lufs") ?? undefined };
+    return json(await saveCreation(db, actor, meta, wav, mp3, root), 201);
+  });
+
+export const creationDeleteHandler = (db: Db, actor: Actor | null, request: Request, id: string, root?: string) =>
+  adminGuard(actor, request, async () => {
+    if (!uuid.safeParse(id).success) return badId();
+    await deleteCreation(db, actor, id, root);
+    return json({ ok: true });
+  });
+
+export const brandsListHandler = (db: Db, actor: Actor | null, request: Request) =>
+  adminGuard(actor, request, async () => json({ brands: await listBrands(db, actor) }));
+
+export const brandCreateHandler = (db: Db, actor: Actor | null, request: Request) =>
+  adminGuard(actor, request, async () => {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    return json({ brand: await createBrand(db, actor, body) }, 201);
+  });
+
+export const brandUpdateHandler = (db: Db, actor: Actor | null, request: Request, id: string) =>
+  adminGuard(actor, request, async () => {
+    if (!uuid.safeParse(id).success) return badId();
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    return json({ brand: await updateBrand(db, actor, id, body) });
+  });
+
+export const brandDeleteHandler = (db: Db, actor: Actor | null, request: Request, id: string) =>
+  adminGuard(actor, request, async () => {
+    if (!uuid.safeParse(id).success) return badId();
+    await deleteBrand(db, actor, id);
     return json({ ok: true });
   });

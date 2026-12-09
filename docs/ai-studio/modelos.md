@@ -28,6 +28,7 @@ Fecha de la investigación: 2026-12-09. **Hecha por búsqueda web, no por ejecuc
 
 | Herramienta | Licencia | Uso |
 |---|---|---|
+| @breezystack/lamejs | **LGPL-3.0** (npm; fork de lamejs) | MP3 en el navegador (Editor/Jingle). Va empaquetado en el JS del panel: si algún día se distribuye el panel fuera de la organización, revisar las obligaciones de la LGPL (poder sustituir la librería) |
 | FFmpeg | LGPL/GPL según build | MP3, `atempo`, conversión de muestras |
 | pyloudnorm | MIT | LUFS (BS.1770) |
 | SciPy / NumPy / soundfile | BSD | remuestreo, true peak, WAV 24 bits |

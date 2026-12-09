@@ -126,10 +126,10 @@ export async function createTtsJob(db: Db, actor: Actor | null, raw: unknown): P
   return jobView(row!, []);
 }
 
-export async function listJobs(db: Db, actor: Actor | null, limit = 30): Promise<JobView[]> {
+export async function listJobs(db: Db, actor: Actor | null, limit = 30, kind?: string): Promise<JobView[]> {
   requireEnabled();
   assertCan(actor, "aistudio:read");
-  const rows = await db.select().from(aiJobs).orderBy(desc(aiJobs.createdAt)).limit(Math.min(Math.max(limit, 1), 100));
+  const rows = await db.select().from(aiJobs).where(kind ? eq(aiJobs.kind, kind) : undefined).orderBy(desc(aiJobs.createdAt)).limit(Math.min(Math.max(limit, 1), 100));
   if (rows.length === 0) return [];
   const assets = await db
     .select()

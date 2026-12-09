@@ -12,6 +12,7 @@
 
 ## Integración extremo a extremo (sin GPU)
 
+0. El Editor, el Jingle Studio y Marcas **no necesitan nodo**: con el módulo activo se prueban directamente (sube un WAV/MP3 o usa el historial). Para un recorrido local: `next build` + `ALLOW_PGLITE=1 AI_STUDIO_ENABLED=1 AI_STUDIO_ROOT=<carpeta> next start` (el modo dev se recarga en bucle con PGlite).
 1. `AI_STUDIO_ENABLED=1 npm run dev` y crea un admin (`npm run admin:create`).
 2. En `/admin/ai-studio/nodo` crea un token.
 3. En `ai-studio/node/.env`: `STEREOFACE_URL=http://localhost:3000`, el token, `ENABLE_MOCK=1`, `ENABLED_PROVIDERS=mock`.

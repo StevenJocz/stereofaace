@@ -15,6 +15,11 @@ Todas bajo `/api/ai-studio`. Respuestas JSON con `cache-control: no-store`; erro
 | `POST /assets/:id/approve` | `{category: jingle|comercial|locucion|otro, name?}` → aprueba la versión y, si hay destino (AzuraCast/carpeta/Azure), la envía (AzuraCast: solo MP3); devuelve el estado por archivo (`done`/`failed`/`skipped`). Reintentable |
 | `GET /style-refs` · `POST /style-refs` | Jingles de referencia · subir (multipart: `audio` MP3/WAV ≤ 25 MB, `name`, `rightsConfirmed=true`) |
 | `DELETE /style-refs/:id` | Borra la referencia (fila y archivo) |
+| `POST /creations` | Guarda un audio hecho en el navegador (multipart: `wav`, `mp3`, `name`, `source=jingle|editor`, `lufs?`) como trabajo `creation` terminado → 201 `{jobId}`. El servidor valida WAV y MP3 reales |
+| `DELETE /creations/:id` | Borra la creación (trabajo, filas y archivos) |
+| `GET /jobs?kind=tts|creation` | El historial se puede filtrar por tipo |
+| `GET /brands` · `POST /brands` | Perfiles de marca · crear (`brandSchema`; nombre único → 409) |
+| `PATCH /brands/:id` · `DELETE /brands/:id` | Editar · borrar |
 | `POST /nodes` · `DELETE /nodes/:id` | Crear (devuelve `token` una vez) · revocar |
 
 Códigos: 400 validación · 401 sin sesión · 403 permiso/origen · 404 · 409 estado · 413 tamaño · 429 cola llena.

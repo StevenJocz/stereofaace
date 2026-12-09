@@ -148,6 +148,13 @@
       "when": 1796854519025,
       "tag": "0020_ai_studio_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796856771167,
+      "tag": "0021_ai_studio_brands",
+      "breakpoints": true
     }
   ]
 }

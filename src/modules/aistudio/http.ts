@@ -20,6 +20,9 @@ const STATUS: Record<string, number> = {
   job_cancelled: 409,
   queue_full: 429,
   voice_builtin: 409,
+  brand_exists: 409,
+  brand_not_found: 404,
+  creation_too_big: 413,
   job_not_yours: 403,
   asset_forbidden: 403,
 };

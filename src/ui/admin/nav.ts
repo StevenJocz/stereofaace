@@ -45,7 +45,11 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { href: "/admin/ai-studio", label: "Resumen", permission: "aistudio:read" },
       { href: "/admin/ai-studio/voz", label: "Voice Studio", permission: "aistudio:read" },
+      { href: "/admin/ai-studio/jingle", label: "Jingle Studio", permission: "aistudio:read" },
+      { href: "/admin/ai-studio/editor", label: "Editor de audio", permission: "aistudio:read" },
       { href: "/admin/ai-studio/voces", label: "Voces", permission: "aistudio:read" },
+      { href: "/admin/ai-studio/marcas", label: "Marcas", permission: "aistudio:read" },
+      { href: "/admin/ai-studio/modulos", label: "Módulos", permission: "aistudio:read" },
       { href: "/admin/ai-studio/nodo", label: "Nodo de IA", permission: "aistudio:manage" },
     ],
   },

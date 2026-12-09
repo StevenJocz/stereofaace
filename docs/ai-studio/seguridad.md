@@ -25,4 +25,6 @@
 - Aprobar es admin-only (`aistudio:update`) y queda en la auditoría (tipo, destino, estado por archivo; nunca el SAS).
 - AzuraCast: se usa la clave ya guardada en «Ajustes del estudio» (solo servidor, nunca al navegador); el cliente no sigue redirecciones, así que la clave no viaja a otro host. Los errores mostrados no la incluyen (hay pruebas). Carpeta de destino sin lista asociada = nada suena solo.
 - El SAS de Azure vive solo en el entorno del servidor; los errores y el estado que ve la interfaz no lo incluyen (hay pruebas). Rutas de carpeta: se calculan a partir de caracteres seguros y se verifica que no salgan del destino.
+- Creaciones del navegador (Editor/Jingle): requieren `aistudio:create`; el servidor comprueba que el WAV y el MP3 sean audio real (cabeceras y duración ≥ 0,3 s), límite de 80 MB por archivo, y si algo falla borra lo ya escrito. La sonoridad que envía el navegador es informativa. Se aprueban y exportan por el mismo camino (y con las mismas protecciones) que lo del nodo; el nodo nunca reclama estos trabajos (nacen `succeeded`).
+- La música que se mezcla en el Jingle Studio no se sube: solo el resultado. La casilla de derechos es una confirmación de interfaz, no un registro.
 - Enviar al destino no equivale a publicar en la radio: la biblioteca y la programación no se tocan.

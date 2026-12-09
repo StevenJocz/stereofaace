@@ -3,7 +3,7 @@ import { pk, timestamps } from "@/lib/db/columns";
 import { users } from "@/modules/users/schema";
 
 /** Tipos de trabajo que sabe ejecutar el nodo. Las fases siguientes añaden más (jingle, music, sfx, stems…). */
-export const JOB_KINDS = ["tts"] as const;
+export const JOB_KINDS = ["tts", "creation"] as const; // «creation» = audio hecho en el navegador (Editor/Jingle Studio); nace terminado y el nodo nunca lo reclama
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
@@ -148,4 +148,25 @@ export const aiAssets = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [index("ai_assets_job_idx").on(t.jobId), index("ai_assets_created_idx").on(t.createdAt)],
+);
+
+/** Perfil de marca: las preferencias de sonido de una emisora o cliente (voz, estilo, nivel, frase tipo). */
+export const aiBrands = pgTable(
+  "ai_brands",
+  {
+    id: pk(),
+    name: text("name").notNull(),
+    slogan: text("slogan").notNull().default(""),
+    /** Guía de tono en palabras: cómo suena la marca y qué evitar. */
+    guide: text("guide").notNull().default(""),
+    voiceId: uuid("voice_id").references(() => aiVoices.id, { onDelete: "set null" }),
+    language: text("language").notNull().default("es-CO"),
+    stylePrompt: text("style_prompt").notNull().default(""),
+    speed: real("speed").notNull().default(1),
+    targetLufs: real("target_lufs").notNull().default(-16),
+    sampleText: text("sample_text").notNull().default(""),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("ai_brands_name_uq").on(t.name)],
 );

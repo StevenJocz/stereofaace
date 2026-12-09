@@ -142,6 +142,26 @@ export const createNodeSchema = z.object({ name: z.string().trim().min(2, "Pon u
 
 export const voiceFavoriteSchema = z.object({ favorite: z.boolean() });
 
+export const brandSchema = z.object({
+  name: z.string().trim().min(2, "Ponle un nombre (mínimo 2 caracteres).").max(60),
+  slogan: z.string().trim().max(160).default(""),
+  guide: z.string().trim().max(1500).default(""),
+  voiceId: z.uuid().nullable().default(null),
+  language: z.enum(LANGUAGES).default("es-CO"),
+  stylePrompt: z.string().trim().max(500).default(""),
+  speed: z.number().min(0.6).max(1.5).default(1),
+  targetLufs: z.number().min(-30).max(-9).default(-16),
+  sampleText: z.string().trim().max(MAX_TEXT_CHARS).default(""),
+});
+export type BrandInput = z.input<typeof brandSchema>;
+
+/** Metadatos de un audio hecho en el navegador. La sonoridad la mide el navegador; el servidor valida formato y duración. */
+export const creationMetaSchema = z.object({
+  name: z.string().trim().min(2, "Ponle un nombre (mínimo 2 caracteres).").max(80),
+  source: z.enum(["jingle", "editor"]),
+  lufs: z.coerce.number().min(-70).max(5).optional(),
+});
+
 export const styleReferenceSchema = z.object({
   name: z.string().trim().min(2, "Ponle un nombre (mínimo 2 caracteres).").max(80),
   rightsConfirmed: z.literal(true, { error: "Confirma que puedes usar este audio como referencia interna." }),
