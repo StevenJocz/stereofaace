@@ -5,6 +5,7 @@ import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
 import { recordAudit } from "@/modules/users/audit";
 import { NODE_OFFLINE_AFTER_SEC, exportSettings, isAiStudioEnabled } from "./config";
+import { readStored } from "@/modules/studio/settings";
 import { describeDestination, exportConfigProblem } from "./export";
 import { createNodeSchema, nodeStatusSchema } from "./contracts";
 import { PROVIDERS } from "./providers";
@@ -98,8 +99,16 @@ export type StudioStatus = {
   /** Proveedores realmente disponibles según el nodo en línea (si no hay nodo, ninguno). */
   providers: { id: string; name: string; available: boolean; reason: string | null }[];
   /** A dónde se envían los audios aprobados (sin secretos). driver «off» = solo se marcan como aprobados. */
-  export: { driver: "off" | "folder" | "azure-blob"; destination: string | null; problem: string | null };
+  export: { driver: "off" | "azuracast" | "folder" | "azure-blob"; destination: string | null; problem: string | null };
 };
+
+async function exportInfo(db: Db, cfg: ReturnType<typeof exportSettings>): Promise<StudioStatus["export"]> {
+  if (cfg.driver === "azuracast") {
+    const az = await readStored(db);
+    return { driver: cfg.driver, destination: describeDestination(cfg, az), problem: exportConfigProblem(cfg) ?? (az.apiKey ? null : "Falta la clave de AzuraCast en Ajustes del estudio (/admin/radio/studio/ajustes).") };
+  }
+  return { driver: cfg.driver, destination: describeDestination(cfg), problem: exportConfigProblem(cfg) };
+}
 
 export async function getStudioStatus(db: Db, actor: Actor | null): Promise<StudioStatus> {
   requireEnabled();
@@ -124,6 +133,6 @@ export async function getStudioStatus(db: Db, actor: Actor | null): Promise<Stud
     nodes,
     queue: { queued: counts.find((c) => c.status === "queued")?.n ?? 0, running: counts.find((c) => c.status === "running")?.n ?? 0 },
     providers,
-    export: { driver: cfg.driver, destination: describeDestination(cfg), problem: exportConfigProblem(cfg) },
+    export: await exportInfo(db, cfg),
   };
 }

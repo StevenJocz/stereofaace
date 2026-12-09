@@ -3,6 +3,8 @@ import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
 import { readStoredMedia } from "@/modules/media/storage";
+import type { AzuraClient } from "@/modules/studio/azuracast";
+import { systemAzuraClient } from "@/modules/studio/settings";
 import { recordAudit } from "@/modules/users/audit";
 import { z } from "zod";
 import { AI_STUDIO_ROOT, exportSettings, type ExportSettings } from "./config";
@@ -18,7 +20,7 @@ export const approveSchema = z.object({
 export type ApprovalResult = {
   approved: true;
   category: string;
-  destination: "off" | "folder" | "azure-blob";
+  destination: "off" | "azuracast" | "folder" | "azure-blob";
   files: { id: string; format: string; status: "done" | "failed" | "skipped"; path: string | null; error: string | null }[];
 };
 
@@ -27,7 +29,7 @@ export type ApprovalResult = {
  * de inmediato a su carpeta (`<destino>/<categoría>/<año>/<mes>/…`). Es un acto humano y explícito: nada se envía sin aprobar,
  * y tampoco se toca la biblioteca ni la programación de la radio. Si el envío falla, queda aprobada y se puede reintentar.
  */
-export async function approveAsset(db: Db, actor: Actor | null, assetId: string, raw: unknown, root = AI_STUDIO_ROOT, settings: ExportSettings = exportSettings()): Promise<ApprovalResult> {
+export async function approveAsset(db: Db, actor: Actor | null, assetId: string, raw: unknown, root = AI_STUDIO_ROOT, settings: ExportSettings = exportSettings(), azuraOverride?: AzuraClient): Promise<ApprovalResult> {
   requireEnabled();
   assertCan(actor, "aistudio:update");
   const body = approveSchema.parse(raw);
@@ -43,6 +45,10 @@ export async function approveAsset(db: Db, actor: Actor | null, assetId: string,
       files.push({ id: a.id, format: a.format, status: "skipped", path: null, error: null });
       continue;
     }
+    if (!settings.formats.includes(a.format as "wav" | "mp3")) {
+      files.push({ id: a.id, format: a.format, status: "skipped", path: null, error: null }); // este formato no se envía a este destino
+      continue;
+    }
     if (a.exportStatus === "done" && a.exportPath) {
       files.push({ id: a.id, format: a.format, status: "done", path: a.exportPath, error: null });
       continue;
@@ -51,7 +57,8 @@ export async function approveAsset(db: Db, actor: Actor | null, assetId: string,
       const bytes = await readStoredMedia(root, a.storageKey);
       if (!bytes) throw new DomainError("asset_not_found", "El archivo ya no está en el servidor.");
       const key = exportKey(settings, body.category, label, a.id, a.format as "wav" | "mp3");
-      const where = await sendToDestination(settings, key, bytes, a.mime);
+      const azura = settings.driver === "azuracast" ? (azuraOverride ?? (await systemAzuraClient(db))) : undefined;
+      const where = await sendToDestination(settings, key, bytes, a.mime, azura);
       await db.update(aiAssets).set({ exportStatus: "done", exportPath: where, exportedAt: new Date(), exportError: null }).where(eq(aiAssets.id, a.id));
       files.push({ id: a.id, format: a.format, status: "done", path: where, error: null });
     } catch (e) {

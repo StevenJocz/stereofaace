@@ -10,7 +10,7 @@ Alcance: herramienta interna de administradores. **Eliminado del plan original:*
 | 4 | **Audio Editor** multipista no destructivo (WaveSurfer.js + Web Audio) | Pendiente |
 | 5 | **Music Studio** (ACE-Step), **Sound Effects** (Stable Audio Open), **Stem Splitter** (Demucs) | Pendiente |
 | 6 | **AI Producer** (planificador con LLM local vía Ollama → plan JSON validado → orquestación) | Pendiente |
-| 7 | Integración con la radio (AzuraCast: enviar jingles aprobados a la biblioteca/Cart Wall), limpieza de disco, monitoreo | Pendiente |
+| 7 | Integración con la radio: **envío de aprobados a la biblioteca de AzuraCast hecho** (Fase 1); falta importarlos al Cart Wall/listas desde la interfaz, limpieza de disco y monitoreo | Parcial |
 
 ## Criterios de aceptación de la Fase 1
 

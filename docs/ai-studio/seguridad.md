@@ -23,5 +23,6 @@
 - El jingle de referencia es privado como las muestras de voz: no se sirve al navegador, solo al nodo que ejecuta un trabajo que lo usa, y exige confirmar que se puede usar como referencia interna. Solo se miden nivel y duración.
 - No se imitan voces de terceros: una voz desde muestra exige consentimiento registrado (titular, declaración, usuario, fecha). El prompt avisa cuando se pide «igual que»/«clon».
 - Aprobar es admin-only (`aistudio:update`) y queda en la auditoría (tipo, destino, estado por archivo; nunca el SAS).
+- AzuraCast: se usa la clave ya guardada en «Ajustes del estudio» (solo servidor, nunca al navegador); el cliente no sigue redirecciones, así que la clave no viaja a otro host. Los errores mostrados no la incluyen (hay pruebas). Carpeta de destino sin lista asociada = nada suena solo.
 - El SAS de Azure vive solo en el entorno del servidor; los errores y el estado que ve la interfaz no lo incluyen (hay pruebas). Rutas de carpeta: se calculan a partir de caracteres seguros y se verifica que no salgan del destino.
 - Enviar al destino no equivale a publicar en la radio: la biblioteca y la programación no se tocan.

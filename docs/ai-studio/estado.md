@@ -42,6 +42,6 @@ Rama: `feature/ai-studio` (sin fusionar, sin desplegar). Módulo apagado por def
 ## Añadido después (misma rama)
 
 - Prompt de estilo de voz (reglas, sin IA) + jingle de referencia (nivel/duración) + selector de voces en tarjetas + reproducción exclusiva (solo suena un audio a la vez).
-- Aprobar y enviar a carpeta o Azure Blob (SAS), apagado por defecto. Probado con carpeta temporal y un servidor Azure simulado; **no probado contra un Azure real** (faltan credenciales y el contenedor).
+- Aprobar y enviar a la biblioteca de **AzuraCast** (destino principal; reutiliza el cliente y la clave de «Ajustes del estudio»), o a carpeta / Azure Blob; apagado por defecto. Probado con AzuraCast, carpeta y Azure **simulados**; **no probado contra el AzuraCast real** (hace falta activar `AI_STUDIO_EXPORT_DRIVER=azuracast` y una clave con permiso de biblioteca).
 - Migración `0020_ai_studio_approval` (columnas nuevas en `ai_assets`).
 - Pendiente de ejecutar en el PC con GPU: las pruebas Python nuevas del audio de referencia (necesitan FFmpeg).

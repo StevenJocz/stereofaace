@@ -70,7 +70,7 @@ export function ApproveBar({ files, exportInfo, onDone }: { files: AssetView[]; 
         <p className="mono text-accent-ink">Aprobado · {CATEGORIES.find((c) => c.id === files[0]?.category)?.label ?? "—"}</p>
       )}
       {driver === "off" ? (
-        <p className="mono muted text-[0.74rem]">Sin destino configurado: «Aprobar» solo marca el audio. Configura AI_STUDIO_EXPORT_DRIVER para enviarlo a una carpeta o a Azure.</p>
+        <p className="mono muted text-[0.74rem]">Sin destino configurado: «Aprobar» solo marca el audio. Configura AI_STUDIO_EXPORT_DRIVER=azuracast para enviarlo a la biblioteca de la radio.</p>
       ) : problem ? (
         <p role="alert" className="mono text-[#ff8a8a] text-[0.74rem]">
           Destino mal configurado: {problem}

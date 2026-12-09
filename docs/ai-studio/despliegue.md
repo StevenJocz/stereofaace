@@ -29,13 +29,27 @@ El módulo **no cambia nada** si no lo activas. Pasos (sin tocar producción has
 
 **Jingle de referencia (MP3/WAV).** Se sube en Voice Studio, queda privado (no se sirve al navegador) y el nodo lo descarga solo mientras ejecuta un trabajo que lo usa. El nodo mide su duración y su nivel LUFS y, según las casillas, **iguala el nivel** y/o **ajusta el ritmo** (±25 %) de la locución. **No copia su voz ni su música.** Para acercarse al estilo de una marca de jingles (p. ej. «Top Radio Jingles») sirve el ritmo, el nivel y la expresividad; **la voz concreta de sus locutores no se imita sin su autorización**: si la tienes, regístrala como muestra con consentimiento (Voces).
 
-**Aprobar y enviar.** En cada versión: tipo (Jingle · Comercial · Locución · Otro) + nombre opcional → «Aprobar y enviar». Es un acto explícito del administrador; nada se envía sin aprobar, y **no se toca la biblioteca ni la programación de la radio**. Se envían los dos formatos (WAV 24-bit y MP3) a `<destino>/<prefijo>/<carpeta del tipo>/<año>/<mes>/<fecha>-<nombre>-<id>.<ext>` (carpetas `jingles`, `comerciales`, `locuciones`, `otros`). Idempotente: no sobrescribe y se puede reintentar si falló (queda aprobado y con el error visible).
+**Aprobar y enviar.** En cada versión: tipo (Jingle · Comercial · Locución · Otro) + nombre opcional → «Aprobar y enviar». Es un acto explícito del administrador; nada se envía sin aprobar. Se puede reintentar si falló (queda aprobado y con el error visible).
+
+### Destino principal: AzuraCast (`AI_STUDIO_EXPORT_DRIVER=azuracast`)
+
+Sube el audio a la **biblioteca de la estación de AzuraCast** reutilizando la dirección, la estación y la **clave API ya guardadas en «Ajustes del estudio»** (`/admin/radio/studio/ajustes`; no hay secretos nuevos). Usa el mismo cliente que la biblioteca del estudio: `POST /api/station/<estación>/files` y `POST …/files/directory`.
+
+- Ruta: `<prefijo>/<tipo>/<fecha>-<nombre>-<id>.mp3`, p. ej. `ai-studio/jingles/2026-12-09-spot-verano-1a2b3c4d.mp3` (carpetas `jingles`, `comerciales`, `locuciones`, `otros`; se crean solas). En el servidor equivale a `/var/azuracast/stations/stereo_face/media/ai-studio/…`.
+- **Solo MP3** por defecto (es lo que la biblioteca de la radio usa); el WAV 24-bit maestro se queda en AI Studio. Para enviar ambos: `AI_STUDIO_EXPORT_FORMATS=mp3,wav`.
+- La clave API necesita permiso de gestionar la biblioteca (media) de la estación. Si falta o es inválida, el estado lo avisa y el envío falla con un mensaje claro.
+- ⚠️ **Que esté en la biblioteca no es que salga al aire**… salvo que la carpeta esté asignada a una lista de reproducción. En AzuraCast se puede asociar una carpeta a una lista (los archivos nuevos entran solos). **Deja `ai-studio/` sin asignar a ninguna lista**: así nada suena hasta que alguien lo agregue a una lista o al Cart Wall a propósito.
+
+### Otros destinos (opcionales)
+
+Carpeta del servidor (`folder`, útil si la carpeta de AzuraCast está montada en el contenedor de StereoFace) o Azure Blob (`azure-blob`): envían WAV y MP3 a `<destino>/<prefijo>/<tipo>/<año>/<mes>/…`, sin sobrescribir.
 
 | Variable | Valor |
 |---|---|
-| `AI_STUDIO_EXPORT_DRIVER` | `off` (defecto: solo marca) · `folder` · `azure-blob` |
+| `AI_STUDIO_EXPORT_DRIVER` | `off` (defecto: solo marca) · **`azuracast`** · `folder` · `azure-blob` |
+| `AI_STUDIO_EXPORT_FORMATS` | `mp3`, `wav` o `mp3,wav` (defecto: AzuraCast `mp3`; los demás ambos) |
 | `AI_STUDIO_EXPORT_DIR` | `folder`: ruta **absoluta** del servidor (puede ser un volumen montado; añádelo al compose) |
 | `AI_STUDIO_AZURE_SAS_URL` | `azure-blob`: URL del **contenedor** con token SAS de escritura (`https://cuenta.blob.core.windows.net/contenedor?sv=…&sig=…`). Solo en el entorno del servidor; nunca en Git ni en la interfaz |
 | `AI_STUDIO_EXPORT_PREFIX` | Carpeta dentro del destino (defecto `ai-studio`) |
 
-Azure: crea el contenedor, genera un SAS con permisos **Create + Write** (sin leer ni borrar) y fecha de caducidad, y pégalo en el entorno. Si el SAS vence, el envío falla con un mensaje claro (403) y se reintenta tras renovarlo. Si «el servidor de Azure» es en realidad la máquina virtual donde corre StereoFace, usa `folder` con un volumen montado.
+Azure Blob (opcional): crea el contenedor, genera un SAS con permisos **Create + Write** (sin leer ni borrar) y fecha de caducidad, y pégalo en el entorno. Si el SAS vence, el envío falla con un mensaje claro (403) y se reintenta tras renovarlo.

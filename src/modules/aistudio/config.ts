@@ -17,16 +17,21 @@ export const MAX_REFERENCE_BYTES = 25 * 1024 * 1024;
 
 /**
  * Destino de los audios aprobados. Por defecto apagado: aprobar solo marca el audio.
+ *  - `azuracast`: sube a la biblioteca de la estación de AzuraCast con la clave de «Ajustes del estudio» (sin secretos nuevos).
  *  - `folder`: copia a una carpeta del servidor (AI_STUDIO_EXPORT_DIR, ruta absoluta; puede ser un volumen montado).
  *  - `azure-blob`: sube a un contenedor de Azure Blob Storage con una URL SAS (AI_STUDIO_AZURE_SAS_URL, solo en el entorno).
  * AI_STUDIO_EXPORT_PREFIX es la carpeta dentro del destino (p. ej. `ai-studio`). Nunca se escribe en la biblioteca ni en la
  * programación de la radio: allí el contenido entra solo cuando alguien lo importa a propósito.
  */
-export type ExportSettings = { driver: "off" | "folder" | "azure-blob"; dir: string; sasUrl: string; prefix: string };
+export type ExportDriver = "off" | "azuracast" | "folder" | "azure-blob";
+export type ExportSettings = { driver: ExportDriver; dir: string; sasUrl: string; prefix: string; /** Formatos que se envían. AzuraCast: solo MP3 (el WAV maestro se queda en AI Studio). */ formats: ("wav" | "mp3")[] };
 export function exportSettings(env: Record<string, string | undefined> = process.env): ExportSettings {
   const d = (env.AI_STUDIO_EXPORT_DRIVER ?? "off").trim();
+  const driver: ExportDriver = d === "azuracast" || d === "folder" || d === "azure-blob" ? d : "off";
+  const asked = (env.AI_STUDIO_EXPORT_FORMATS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter((x): x is "wav" | "mp3" => x === "wav" || x === "mp3");
   return {
-    driver: d === "folder" || d === "azure-blob" ? d : "off",
+    driver,
+    formats: asked.length > 0 ? asked : driver === "azuracast" ? ["mp3"] : ["wav", "mp3"],
     dir: (env.AI_STUDIO_EXPORT_DIR ?? "").trim(),
     sasUrl: (env.AI_STUDIO_AZURE_SAS_URL ?? "").trim(),
     prefix: (env.AI_STUDIO_EXPORT_PREFIX ?? "ai-studio").trim().replace(/^\/+|\/+$/g, ""),
