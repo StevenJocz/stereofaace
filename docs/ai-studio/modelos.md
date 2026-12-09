@@ -49,3 +49,13 @@ Hacen falta builds de PyTorch con **CUDA 12.8 o superior** (índice `cu128`); lo
 - [MusicGen model card](https://facebookresearch.github.io/audiocraft/model_cards/MUSICGEN_MODEL_CARD.html)
 - [Demucs](https://github.com/facebookresearch/demucs)
 - [PyTorch sm_120 (foro)](https://discuss.pytorch.org/t/pytorch-support-for-sm120/216099)
+
+## Voicebox (jamiepine/voicebox) como motor alternativo — por evaluar
+
+[Voicebox](https://github.com/jamiepine/voicebox) es un estudio de voz **local y de código abierto (MIT)** con API REST y servidor MCP; agrupa varios motores (Qwen3-TTS, Chatterbox Multilingual/Turbo, Kokoro, LuxTTS, TADA) y gestiona perfiles de voz. Es en buena parte lo mismo que ya usa el nodo (Chatterbox y Kokoro), con más motores.
+
+**Idea de integración:** no sustituye a AI Studio (cola, aprobación, consentimiento, envío a AzuraCast, auditoría siguen en StereoFace); sería un proveedor más del nodo, `voicebox`, un cliente HTTP delgado hacia su API local (`127.0.0.1`). Así se aprovechan sus motores sin reescribir la carga de modelos.
+
+**Sin verificar (hay que probarlo en el PC con GPU antes de escribir el proveedor):** puerto y endpoints exactos de la API (las fuentes discrepan: 17493 / 8000), si hay build para Windows o solo desde código fuente, calidad del **español** de cada motor (se anuncian 23 idiomas sin detallar), consumo de VRAM en 8 GB, licencia de los pesos de cada motor (la del programa es MIT; **no** implica que lo sea la de cada modelo, p. ej. Qwen3-TTS) y cómo gestiona la memoria si convive con nuestro `ModelManager` (conviene que solo uno de los dos cargue modelos a la vez).
+
+**Regla que no cambia:** una voz clonada desde una muestra exige el consentimiento registrado en «Voces», se use el motor que se use.

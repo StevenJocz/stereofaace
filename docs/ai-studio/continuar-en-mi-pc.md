@@ -32,6 +32,10 @@ Fase 1 completa en código (ver `estado.md`). Las pruebas TypeScript pasan; **el
 8. Ejecutar la suite completa (`npm test`, typecheck, eslint, build), actualizar `estado.md` y `PROGRESS.md`, hacer commit en `feature/ai-studio`.
 9. **Fase 2 — Jingle Studio** (diseño en `plan.md`): empieza por el mezclador en el nodo (voz + cama + efectos en stems, ducking, masterización Pedalboard) y la biblioteca de efectos con licencias verificadas; luego el identificador de ~8 s de la prueba de aceptación.
 
+## Evaluar Voicebox como motor (decisión pendiente del usuario)
+
+Lee la sección «Voicebox» de `modelos.md`. En el PC: instalar Voicebox, comprobar su API real, probar el español con la frase de aceptación, medir VRAM y confirmar la licencia de cada modelo. Si funciona mejor que Chatterbox/Kokoro, añadir el proveedor `voicebox` (cliente HTTP local) al nodo y a `src/modules/aistudio/providers.ts`, con pruebas; si no, descartarlo y anotarlo.
+
 ## Reglas del proyecto que no hay que romper
 
 - Solo administradores; todo permiso validado en el servidor.
