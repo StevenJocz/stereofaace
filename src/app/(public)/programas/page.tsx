@@ -20,7 +20,7 @@ async function ProgramGrid() {
   const items = await listPublicPrograms(await getDb(), now);
   if (items.length === 0) return <p className="mt-10 text-muted">Pronto publicaremos los programas de la radio.</p>;
   return (
-    <ul className="grid12 mt-10 gap-y-12">
+    <ul className="prog-grid mt-10">
       {items.map((p, i) => (
         <ProgramCard key={p.slug} p={p} index={i} now={now} />
       ))}
@@ -30,9 +30,9 @@ async function ProgramGrid() {
 
 function GridSkeleton() {
   return (
-    <ul className="grid12 mt-10 gap-y-12" aria-busy="true" aria-label="Cargando programas">
-      {[0, 1, 2].map((i) => (
-        <li key={i} className="col-span-12 sm:col-span-6 lg:col-span-4">
+    <ul className="prog-grid mt-10" aria-busy="true" aria-label="Cargando programas">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <li key={i}>
           <Sk className="w-full" style={{ aspectRatio: "4 / 5", borderRadius: 10 }} />
           <Sk className="mt-4 h-8 w-3/4" />
           <Sk className="mt-2 h-3 w-1/2" />

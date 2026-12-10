@@ -29,7 +29,7 @@ export function ProgramCard({ p, index, now }: { p: PublicProgramInfo; index: nu
   const tape = tapeLabel(p, now);
   const groups = groupWeekly(p.weekly);
   return (
-    <li className="prog-card stereo-host hover-host col-span-12 sm:col-span-6 lg:col-span-4" style={{ ["--pc" as string]: p.color } as CSSProperties}>
+    <li className="prog-card stereo-host hover-host" style={{ ["--pc" as string]: p.color } as CSSProperties}>
       <div className="relative">
         <PosterImage p={p} />
         <span className="prog-no mono" aria-hidden="true">
