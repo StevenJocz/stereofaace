@@ -9,7 +9,7 @@ type Loaded = { key: string; items: Item[] | null };
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
-function ProgramThumb({ p, size = "size-12" }: { p: PublicProgram; size?: string }) {
+export function ProgramThumb({ p, size = "size-12" }: { p: PublicProgram; size?: string }) {
   return (
     <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line ${size}`} style={{ background: `linear-gradient(135deg, ${p.color}, #0c0c0c)` }}>
       {p.imageUrl ? (
