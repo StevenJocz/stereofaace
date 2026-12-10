@@ -3353,6 +3353,57 @@ body[data-radio="on"] .adm-shell {
   color: var(--fg);
 }
 
+/* Lista de programas: carteles pequeños para ver la parrilla de un vistazo. */
+.prog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem clamp(0.75rem, 1.4vw, 1.25rem);
+}
+@media (min-width: 640px) {
+  .prog-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 900px) {
+  .prog-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1200px) {
+  .prog-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.prog-grid .prog-no {
+  font-size: 1.9rem;
+  top: 0.4rem;
+  left: 0.5rem;
+}
+.prog-grid .prog-tape {
+  bottom: 0.6rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+}
+.prog-grid .prog-name {
+  margin-top: 0.75rem;
+  font-size: clamp(1rem, 1.35vw, 1.3rem);
+  overflow-wrap: anywhere;
+}
+.prog-grid .prog-by {
+  margin-top: 0.4rem;
+  font-size: 0.65rem;
+}
+.prog-grid .prog-desc {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+.prog-grid .prog-when {
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  font-size: 0.65rem;
+}
+
 /* Página de un programa */
 .prog-hero {
   display: grid;
