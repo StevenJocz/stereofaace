@@ -68,12 +68,13 @@ export function TodaySchedule() {
             return (
               <li
                 key={`${it.program.slug}-${it.startsAt}`}
-                className="flex items-center gap-3 rounded-[10px] border p-2"
+                className="flex flex-wrap items-center gap-2 rounded-[10px] border p-2"
                 style={{ borderColor: on ? it.program.color : "var(--line)", background: on ? "rgba(198,255,0,0.06)" : undefined, opacity: past ? 0.55 : 1 }}
               >
                 <ProgramThumb p={it.program} size="size-14" />
-                <span className="mono shrink-0 text-accent-ink">{formatRange(it.startsAt, it.endsAt)}</span>
-                <span className="min-w-0 flex-1">
+                {/* En columnas angostas el texto baja debajo de la imagen. */}
+                <span className="min-w-0 flex-[1_1_7rem]">
+                  <span className="mono block text-accent-ink">{formatRange(it.startsAt, it.endsAt)}</span>
                   <span className="flex flex-wrap items-center gap-2">
                     <Link href={`/programas/${it.program.slug}`} className="font-bold leading-tight hover:text-accent-ink">
                       {it.program.name}
