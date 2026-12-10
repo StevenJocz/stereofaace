@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { PublicProgram } from "@/modules/schedule/public";
-import { ScheduleModal } from "./ScheduleModal";
+import { ProgramThumb, ScheduleModal } from "./ScheduleModal";
 import { dayLabel, formatRange, todayBogota } from "./schedule-view";
 
 type Item = { program: PublicProgram; startsAt: string; endsAt: string };
@@ -68,10 +68,11 @@ export function TodaySchedule() {
             return (
               <li
                 key={`${it.program.slug}-${it.startsAt}`}
-                className="flex items-start gap-3 rounded-[10px] border px-3 py-2"
+                className="flex items-center gap-3 rounded-[10px] border p-2"
                 style={{ borderColor: on ? it.program.color : "var(--line)", background: on ? "rgba(198,255,0,0.06)" : undefined, opacity: past ? 0.55 : 1 }}
               >
-                <span className="mono shrink-0 pt-0.5 text-accent-ink">{formatRange(it.startsAt, it.endsAt)}</span>
+                <ProgramThumb p={it.program} size="size-14" />
+                <span className="mono shrink-0 text-accent-ink">{formatRange(it.startsAt, it.endsAt)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
                     <Link href={`/programas/${it.program.slug}`} className="font-bold leading-tight hover:text-accent-ink">
