@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
@@ -12,17 +12,6 @@ import { chatMutes, messages, songRequests } from "./schema";
 
 const KEY = "chat";
 const MAX_PENDING_PER_CLIENT = 3;
-const KEEP_DAYS = 2;
-
-/** El chat se reinicia cada 6 horas, en ventanas fijas de la hora de Bogotá (UTC−5): 00:00, 06:00, 12:00 y 18:00. */
-export const CHAT_RESET_HOURS = 6;
-const BOGOTA_OFFSET_MS = 5 * 3600_000;
-
-export function chatWindow(now: Date = new Date()): { startsAt: Date; resetsAt: Date } {
-  const span = CHAT_RESET_HOURS * 3600_000;
-  const start = Math.floor((now.getTime() - BOGOTA_OFFSET_MS) / span) * span + BOGOTA_OFFSET_MS;
-  return { startsAt: new Date(start), resetsAt: new Date(start + span) };
-}
 
 /* ───────────── Validación ───────────── */
 
@@ -41,7 +30,7 @@ const messageSchema = z
   .superRefine((v, ctx) => {
     if (v.gif !== null && !gifByKey(v.gif) && !/^u:[0-9a-f-]{36}$/i.test(v.gif)) ctx.addIssue({ code: "custom", path: ["gif"], message: "GIF no válido" });
     if (v.body === "" && v.gif === null) ctx.addIssue({ code: "custom", path: ["text"], message: "Escribe un mensaje" });
-    if (v.body.length > 280) ctx.addIssue({ code: "custom", path: ["text"], message: "Máximo 280 caracteres" });
+    if (v.body.length > 1000) ctx.addIssue({ code: "custom", path: ["text"], message: "Máximo 1000 caracteres" });
     if (LINK.test(v.body)) ctx.addIssue({ code: "custom", path: ["text"], message: "No se permiten enlaces en el chat" });
   })
   .transform((v) => ({ nickname: v.nickname, body: v.body === "" ? null : v.body, gif: v.gif }));
@@ -125,7 +114,6 @@ export async function postMessage(
     .insert(messages)
     .values({ conversationId: GENERAL_ID, authorId: input.userId, clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
     .returning();
-  if (row.seq % 100 === 0) await db.delete(messages).where(lt(messages.createdAt, new Date(now.getTime() - KEEP_DAYS * 86_400_000)));
   return toPublic(row, true);
 }
 
@@ -143,25 +131,26 @@ const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   mine,
 });
 
-type ListQ = { after?: number; clientId?: string; limit?: number; now?: Date };
+type ListQ = { after?: number; before?: number; clientId?: string; limit?: number };
 
+/** Sin cursor o con `before`: los últimos N (y si quedan anteriores). Con `after`: lo nuevo en orden. */
 async function loadMessages(db: Db, q: ListQ) {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 100);
-  // Solo se ve lo de la ventana actual: al llegar la hora de reinicio el chat vuelve a empezar limpio.
-  const win = chatWindow(q.now);
-  const where = and(eq(messages.conversationId, GENERAL_ID), isNull(messages.deletedAt), gte(messages.createdAt, win.startsAt), lt(messages.createdAt, win.resetsAt), q.after !== undefined ? gt(messages.seq, q.after) : undefined);
-  // Primera carga: los últimos N; con cursor: lo nuevo en orden.
-  const rows =
-    q.after === undefined
-      ? (await db.select().from(messages).where(where).orderBy(desc(messages.seq)).limit(limit)).reverse()
-      : await db.select().from(messages).where(where).orderBy(asc(messages.seq)).limit(limit);
-  return rows;
+  const base = and(eq(messages.conversationId, GENERAL_ID), isNull(messages.deletedAt));
+  if (q.after !== undefined) {
+    const rows = await db.select().from(messages).where(and(base, gt(messages.seq, q.after))).orderBy(asc(messages.seq)).limit(limit);
+    return { rows, hasMore: false };
+  }
+  const older = q.before !== undefined ? lt(messages.seq, q.before) : undefined;
+  const rows = await db.select().from(messages).where(and(base, older)).orderBy(desc(messages.seq)).limit(limit + 1);
+  return { rows: rows.slice(0, limit).reverse(), hasMore: rows.length > limit };
 }
 
 /** Lectura pública: nunca incluye el identificador de nadie; solo si el mensaje es del propio navegador. */
-export async function listMessages(db: Db, q: ListQ): Promise<{ messages: PublicMessage[]; last: number }> {
-  const rows = await loadMessages(db, q);
+export async function listMessages(db: Db, q: ListQ): Promise<{ messages: PublicMessage[]; last: number; hasMore: boolean }> {
+  const { rows, hasMore } = await loadMessages(db, q);
   return {
+    hasMore,
     messages: rows.map((r) => toPublic(r, q.clientId !== undefined && r.clientId === q.clientId)),
     last: rows.at(-1)?.seq ?? q.after ?? 0,
   };
@@ -170,7 +159,7 @@ export async function listMessages(db: Db, q: ListQ): Promise<{ messages: Public
 /** Lectura del equipo: incluye el identificador para poder silenciar. */
 export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): Promise<{ messages: AdminMessage[]; last: number }> {
   assertCan(actor, "studio:update");
-  const rows = await loadMessages(db, q);
+  const { rows } = await loadMessages(db, q);
   return {
     messages: rows.map((r) => ({ ...toPublic(r, false), clientId: r.clientId })),
     last: rows.at(-1)?.seq ?? q.after ?? 0,

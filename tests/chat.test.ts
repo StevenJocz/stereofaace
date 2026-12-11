@@ -41,9 +41,10 @@ describe("validateMessage", () => {
   it("el nombre tiene de 2 a 40 caracteres sin símbolos raros", () => {
     for (const nickname of ["A", "x".repeat(41), "<script>", "ana@mail.com"]) expect(() => validateMessage({ nickname, text: "hola" })).toThrow(ZodError);
   });
-  it("el texto no puede estar vacío ni pasar de 280 caracteres", () => {
+  it("el texto no puede estar vacío ni pasar de 1000 caracteres", () => {
     expect(() => validateMessage({ nickname: "Ana", text: "   " })).toThrow(ZodError);
-    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(281) })).toThrow(ZodError);
+    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1001) })).toThrow(ZodError);
+    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1000) })).not.toThrow();
   });
   it("no se permiten enlaces (anti-spam)", () => {
     for (const text of ["mira https://malo.example/x", "entra a www.malo.com", "visita malo.com/promo", "wa.me/57300"]) {
@@ -203,5 +204,27 @@ describe("pedidos de canciones", () => {
   it("apagados, no se pueden pedir", async () => {
     await saveChatConfig(h.db, editor, { enabled: true, requestsEnabled: false });
     await expect(createRequest(h.db, { clientId: "p3", nickname: "Ivo", title: "Algo" })).rejects.toMatchObject({ code: "requests_off" });
+  });
+});
+
+describe("historial permanente", () => {
+  let db: DbHandle;
+  beforeAll(async () => {
+    db = await makeDb();
+    const [u] = await db.db.insert(users).values({ email: "hist@example.com", name: "hist", role: "locutor" }).returning();
+    await saveChatConfig(db.db, { id: u.id, role: u.role }, { enabled: true, requestsEnabled: true });
+    for (let i = 0; i < 60; i++) await postMessage(db.db, { clientId: "h1", nickname: "Dia", text: `m${i}` }, new Date("2026-01-10T10:00:00Z"));
+  });
+  afterAll(() => db.close());
+
+  it("los mensajes antiguos siguen visibles y se paginan hacia atrás de 50 en 50", async () => {
+    const first = await listMessages(db.db, {});
+    expect([first.messages.length, first.hasMore]).toEqual([50, true]);
+    const older = await listMessages(db.db, { before: first.messages[0].id });
+    expect([older.messages.length, older.hasMore]).toEqual([10, false]);
+    expect(older.messages[0].body).toBe("m0");
+  });
+  it("con cursor nunca dice que haya anteriores", async () => {
+    expect((await listMessages(db.db, { after: 1 })).hasMore).toBe(false);
   });
 });

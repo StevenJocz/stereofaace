@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_GIFS, gifByKey } from "@/modules/chat/gifs";
 import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
 import { EMOJI_GROUPS } from "./emojis";
-import { mergeMessages, postJson, type ChatConfig, type ChatReset, type MessagesResponse, type RequestsResponse, type Viewer } from "./chat-client";
+import { mergeMessages, postJson, type ChatConfig, type MessagesResponse, type RequestsResponse, type Viewer } from "./chat-client";
 
 const POLL_MS = 3500;
 /** Origen de la imagen de un GIF del chat: de la bandeja (clave corta) o propio de alguien («u:<id>», servido por /s). */
@@ -43,9 +43,8 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [requests, setRequests] = useState<PublicRequest[]>([]);
   const [viewer, setViewer] = useState<Viewer | null>(null);
-  const [reset, setReset] = useState<ChatReset | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const lastRef = useRef<number | undefined>(undefined);
-  const windowRef = useRef<string | null>(null);
 
   // Mensajes y pedidos: sondeo suave mientras el panel está abierto y la pestaña visible.
   useEffect(() => {
@@ -60,15 +59,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
           const d = (await r.json()) as MessagesResponse;
           setConfig(d.config);
           setViewer(d.viewer);
-          setReset(d.reset);
-          // Si cambió la ventana de 6 horas, el chat arranca limpio: se descarta lo que había en pantalla.
-          const fresh = windowRef.current !== null && windowRef.current !== d.reset.startsAt;
-          windowRef.current = d.reset.startsAt;
-          if (fresh) {
-            lastRef.current = undefined;
-            setMessages([]);
-            return;
-          }
+          if (lastRef.current === undefined) setHasMore(d.hasMore);
           lastRef.current = d.last;
           setMessages((cur) => mergeMessages(cur, d.messages));
         }
@@ -88,6 +79,16 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
       clearInterval(t);
     };
   }, [open]);
+
+  const loadOlder = async () => {
+    const first = messages[0]?.id;
+    if (first === undefined) return;
+    const r = await fetch(`/api/chat/messages?before=${first}`, { cache: "no-store" }).catch(() => null);
+    if (!r?.ok) return;
+    const d = (await r.json()) as MessagesResponse;
+    setHasMore(d.hasMore);
+    setMessages((cur) => mergeMessages(cur, d.messages));
+  };
 
   // Esc cierra el panel.
   useEffect(() => {
@@ -114,7 +115,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
         </button>
       </header>
       {tab === "chat" ? (
-        <ChatTab config={config} viewer={viewer} reset={reset} messages={messages} onSent={(m) => setMessages((cur) => mergeMessages(cur, [m]))} />
+        <ChatTab config={config} viewer={viewer} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={(m) => setMessages((cur) => mergeMessages(cur, [m]))} />
       ) : (
         <RequestsTab config={config} viewer={viewer} requests={requests} onCreated={() => void 0} />
       )}
@@ -152,7 +153,7 @@ function AsLine({ nickname }: { nickname: string }) {
   );
 }
 
-function ChatTab({ config, viewer, reset, messages, onSent }: { config: ChatConfig | null; viewer: Viewer | null; reset: ChatReset | null; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
+function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { config: ChatConfig | null; viewer: Viewer | null; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
   const [text, setText] = useState("");
   const [picker, setPicker] = useState<"emoji" | "gif" | null>(null);
   const [group, setGroup] = useState(0);
@@ -246,7 +247,24 @@ function ChatTab({ config, viewer, reset, messages, onSent }: { config: ChatConf
         aria-live="polite"
       >
         {messages.length === 0 && <p className="mono muted p-3 text-[0.74rem]">Aún no hay mensajes. ¡Escribe el primero!</p>}
-        {reset && <p className="mono muted px-3 pb-1 pt-0.5 text-[0.58rem]">El chat se reinicia cada 6 horas · próximo reinicio a las {hhmm(reset.resetsAt)}</p>}
+        {hasMore && (
+          <button
+            type="button"
+            className="btn mx-3 mb-1 !px-3 !py-1 !text-[0.62rem]"
+            onClick={async () => {
+              // Mantiene a la vista lo que se estaba leyendo al insertar mensajes por encima.
+              const el = listRef.current;
+              const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
+              stick.current = false;
+              await loadOlder();
+              requestAnimationFrame(() => {
+                if (el) el.scrollTop = el.scrollHeight - fromBottom;
+              });
+            }}
+          >
+            Cargar anteriores
+          </button>
+        )}
         {messages.map((m) =>
           m.kind === "request" ? (
             <div key={m.id} className="chat-request-card" data-mine={m.mine}>
@@ -299,7 +317,7 @@ function ChatTab({ config, viewer, reset, messages, onSent }: { config: ChatConf
                 key={e}
                 type="button"
                 onClick={() => {
-                  setText((t) => (t + e).slice(0, 280));
+                  setText((t) => (t + e).slice(0, 1000));
                   inputRef.current?.focus();
                 }}
               >
@@ -388,7 +406,7 @@ function ChatTab({ config, viewer, reset, messages, onSent }: { config: ChatConf
             <button type="button" className="btn-icon !size-9 mono !text-[0.62rem]" aria-pressed={picker === "gif"} aria-label="GIFs" onClick={() => setPicker(picker === "gif" ? null : "gif")} disabled={!viewer}>
               GIF
             </button>
-            <input ref={inputRef} className="input !py-2" value={text} maxLength={280} onChange={(e) => setText(e.target.value)} placeholder="Escribe un mensaje…" aria-label="Mensaje" disabled={!viewer} />
+            <input ref={inputRef} className="input !py-2" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder="Escribe un mensaje…" aria-label="Mensaje" disabled={!viewer} />
             <button type="submit" className="btn btn-accent !px-3 !py-2" disabled={busy || !viewer || !text.trim()}>
               Enviar
             </button>

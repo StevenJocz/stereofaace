@@ -10,7 +10,6 @@ import { flagUserGif, listSharedGifs, listUserGifs, removeUserGif, uploadUserGif
 import {
   createRequest,
   chatIdentity,
-  chatWindow,
   deleteMessage,
   getChatConfig,
   listMessages,
@@ -64,12 +63,11 @@ const cursor = (v: string | null) => (v !== null && /^\d{1,15}$/.test(v) ? Numbe
 
 /* ───────────── Público ───────────── */
 
-export function publicChatGet(db: Db, q: { after: string | null; user: SessionUser | null }): Promise<Response> {
+export function publicChatGet(db: Db, q: { after: string | null; before?: string | null; user: SessionUser | null }): Promise<Response> {
   return publicGuard(async () => {
     const viewer = await viewerOf(db, q.user);
-    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { after: cursor(q.after), clientId: viewer.clientId ?? undefined })]);
-    const w = chatWindow();
-    return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, reset: { startsAt: w.startsAt.toISOString(), resetsAt: w.resetsAt.toISOString() } });
+    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
+    return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname } });
   });
 }
 
