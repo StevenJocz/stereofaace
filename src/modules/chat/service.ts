@@ -22,7 +22,7 @@ const MAX_PENDING_PER_CLIENT = 3;
 
 const nickname = z.string().trim().regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M} _.'’-]{1,39}$/u, "El nombre tiene de 2 a 40 letras o números");
 /** Enlaces y atajos de enlace: el chat no los admite (anti-spam). */
-const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|co|io|me|ly|xyz|info|app|link|gl|cc|tv)\b|\bwa\.me\b|\bt\.me\b)/i;
+export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|co|io|me|ly|xyz|info|app|link|gl|cc|tv)\b|\bwa\.me\b|\bt\.me\b)/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const messageSchema = z

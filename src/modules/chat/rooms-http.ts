@@ -9,9 +9,11 @@ import { block, listBlocked, unblock } from "./blocks";
 import { profileCard } from "./cards";
 import { lobbyData } from "./lobby";
 import { closeMessageReport, listMessageReports, reportMessage } from "./reports";
+import { getRoom } from "./rooms";
+import { addStory, canPostStory, listStories, MAX_STORY_BYTES, removeStory } from "./stories";
 import type { Target } from "./targets";
 
-/* Rutas de las salas: fichas, bloqueos y reportes. */
+/* Rutas de las salas: lobby, fichas, bloqueos, reportes e historias. */
 
 const NO_STORE = { "cache-control": "no-store" };
 export const json = (data: unknown, status = 200) => Response.json(data, { status, headers: NO_STORE });
@@ -87,5 +89,32 @@ export function reportsHandler(db: Db, user: SessionUser | null, request: Reques
       await closeMessageReport(db, user, b.close as string);
     } else await reportMessage(db, user!.id, b);
     return json({ ok: true });
+  });
+}
+
+/** GET ?room=: historias vigentes. POST (formulario): publicar. DELETE ?id=: borrar. */
+export function storiesHandler(db: Db, user: SessionUser | null, request: Request, root: string): Promise<Response> {
+  return guard(async () => {
+    const params = new URL(request.url).searchParams;
+    const roomFor = async (slug: string) => (await getRoom(db, slug, { signedIn: user !== null })).id;
+    if (request.method === "GET") {
+      const roomId = await roomFor(params.get("room") ?? "");
+      return json({ stories: await listStories(db, roomId, user?.id ?? null, root), canPost: await canPostStory(db, user, roomId) });
+    }
+    const no = refuse(user, request, "rooms:story", 20, 3600_000);
+    if (no) return no;
+    if (request.method === "DELETE") {
+      await removeStory(db, user!, params.get("id") ?? "", root);
+      return json({ ok: true });
+    }
+    const declared = Number(request.headers.get("content-length") ?? "NaN");
+    if (!Number.isFinite(declared)) return json({ error: "Falta el tamaño del contenido." }, 411);
+    if (declared > MAX_STORY_BYTES + 100_000) return json({ error: "La imagen supera el máximo de 1,8 MB." }, 413);
+    const form = await request.formData().catch(() => null);
+    if (!form) return json({ error: "Cuerpo no válido." }, 400);
+    const file = form.get("file");
+    const text = form.get("text");
+    const story = await addStory(db, user!, await roomFor(String(form.get("room") ?? "")), { file: file instanceof File && file.size > 0 ? file : undefined, text: typeof text === "string" ? text : undefined }, root);
+    return json({ story }, 201);
   });
 }

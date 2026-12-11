@@ -325,7 +325,8 @@
   }
   .salas-head,
   .salas-pin,
-  .salas-chat .chat-list {
+  .salas-chat .chat-list,
+  .salas-stories ul {
     padding-inline: 0.75rem;
   }
   .salas-sheet {
@@ -334,3 +335,89 @@
     border-radius: 20px 20px 0 0;
   }
 }
+
+/* Historias */
+.salas-stories ul {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 0.6rem 1.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.salas-stories li {
+  flex: none;
+}
+.salas-stories li button {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  width: 4.5rem;
+  cursor: pointer;
+}
+.salas-stories li button > .mono {
+  max-width: 100%;
+  font-size: 0.55rem;
+}
+.salas-story,
+.salas-story-add {
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  height: 3.1rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+.salas-story[data-new="true"] {
+  border-color: var(--role);
+}
+.salas-story .chat-avatar {
+  border: 0;
+  border-radius: 50%;
+}
+.salas-story-add {
+  border-style: dashed;
+  font-size: 1.4rem;
+}
+.salas-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--bg);
+}
+.salas-viewer header,
+.salas-viewer footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.salas-viewer figure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 0;
+  margin: 0;
+}
+.salas-viewer img {
+  max-width: 100%;
+  min-height: 0;
+  flex: 0 1 auto;
+  object-fit: contain;
+}
+.salas-viewer figcaption {
+  max-width: 32rem;
+  text-align: center;
+}
+.salas-viewer figcaption[data-solo="true"] {
+  font-size: clamp(1.4rem, 5vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.2;
+}
+

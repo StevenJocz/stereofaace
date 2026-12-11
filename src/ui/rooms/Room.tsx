@@ -11,6 +11,7 @@ import { ModBar, ROLE_LABEL } from "@/ui/chat/MessageMenu";
 import { useChatStream } from "@/ui/chat/useChatStream";
 import { Avatar } from "./Avatar";
 import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
+import { Stories } from "./Stories";
 
 export function RoomView({ room }: { room: Room }) {
   const { config, speakersOnly, viewer, me, messages, hasMore, gone, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
@@ -50,6 +51,7 @@ export function RoomView({ room }: { room: Room }) {
             </button>
           </div>
         </header>
+        <Stories slug={room.slug} />
         {room.rules && (
           <p className="salas-pin">
             <span className="mono text-accent-ink">Fijado</span> {room.rules}
