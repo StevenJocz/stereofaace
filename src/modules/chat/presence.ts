@@ -69,7 +69,7 @@ export function setStatus(roomId: string, userId: string, change: { status?: Pre
   return found;
 }
 
-const statusOf = (roomId: string, userId: string): PresenceStatus => {
+export const statusOf = (roomId: string, userId: string): PresenceStatus => {
   const e = [...(rooms.get(roomId)?.values() ?? [])].find((x) => x.userId === userId);
   return e ? effectiveStatus(e) : "online";
 };

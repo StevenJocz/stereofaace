@@ -989,7 +989,7 @@ button.chat-media-link { display: block; padding: 0; border: 0; background: none
 }
 
 /* Lobby: tarjetas de salas en cuadrícula que se adapta al ancho */
-.salas-lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 0.9rem; margin: 0.9rem 0 0; padding: 0; list-style: none; }
+.salas-lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0.9rem; margin: 0.9rem 0 0; padding: 0; list-style: none; }
 .salas-lobby-grid > li { animation: salas-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .salas-lobby-grid > li:nth-child(2) { animation-delay: 0.05s; }
 .salas-lobby-grid > li:nth-child(3) { animation-delay: 0.1s; }
@@ -1009,3 +1009,25 @@ button.chat-media-link { display: block; padding: 0; border: 0; background: none
 .salas-room-go svg { transition: transform 0.2s ease; }
 .salas-room-card:hover .salas-room-go svg, .salas-room-card:focus-visible .salas-room-go svg { transform: translateX(4px); }
 @media (prefers-reduced-motion: reduce) { .salas-lobby-grid > li, .salas-room-dot { animation: none; } .salas-room-card, .salas-room-go svg { transition: none; } }
+
+/* Color e icono propios de cada sala (--room lo fija roomLook) */
+.salas-room-card { --room: var(--accent-ink); flex-direction: row; align-items: flex-start; gap: 1rem; }
+.salas-room-card::before { background: var(--room); }
+.salas-room-card:hover, .salas-room-card:focus-visible { border-color: color-mix(in srgb, var(--room) 65%, var(--line)); box-shadow: 0 14px 34px color-mix(in srgb, var(--room) 14%, rgba(0, 0, 0, 0.4)); }
+.salas-room-icon { display: grid; flex: none; place-items: center; width: var(--room-icon, 4.25rem); height: var(--room-icon, 4.25rem); padding: 1rem; border-radius: 1.1rem; color: var(--room); background: color-mix(in srgb, var(--room) 15%, transparent); border: 1px solid color-mix(in srgb, var(--room) 35%, transparent); transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease; }
+.salas-room-card:hover .salas-room-icon, .salas-room-card:focus-visible .salas-room-icon { transform: scale(1.06) rotate(-4deg); background: color-mix(in srgb, var(--room) 24%, transparent); }
+.salas-room-body { display: flex; flex: 1; flex-direction: column; gap: 0.6rem; min-width: 0; min-height: 100%; }
+.salas-room-card .salas-room-freq { background: color-mix(in srgb, var(--room) 16%, transparent); color: var(--room); }
+.salas-room-card .salas-room-go { color: var(--room); }
+@media (max-width: 420px) { .salas-room-icon { --room-icon: 3.25rem; padding: 0.75rem; } }
+@media (prefers-reduced-motion: reduce) { .salas-room-icon { transition: none; } .salas-room-card:hover .salas-room-icon { transform: none; } }
+.salas-head-title { display: flex; align-items: center; gap: 0.7rem; }
+.salas-head-title .salas-room-icon { padding: 0.45rem; border-radius: 0.7rem; }
+.salas-head-title h1 { color: var(--room); }
+.salas-room-title { font-size: 1.35rem; overflow-wrap: anywhere; }
+
+/* Zumbido: la sala tiembla un instante */
+@keyframes salas-buzz { 0%, 100% { transform: translate(0, 0); } 10% { transform: translate(-9px, 3px) rotate(-0.6deg); } 20% { transform: translate(8px, -4px) rotate(0.6deg); } 30% { transform: translate(-8px, -3px); } 40% { transform: translate(7px, 4px) rotate(0.4deg); } 50% { transform: translate(-6px, 2px); } 60% { transform: translate(6px, -2px) rotate(-0.4deg); } 70% { transform: translate(-4px, 2px); } 80% { transform: translate(3px, -1px); } 90% { transform: translate(-2px, 1px); } }
+.salas-room[data-buzz] { animation: salas-buzz 0.8s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+.salas-buzz-note { margin: 0; padding: 0.45rem 0.9rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent-ink) 12%, transparent); font-size: 0.8rem; animation: salas-slide-up 0.25s ease both; }
+@media (prefers-reduced-motion: reduce) { .salas-room[data-buzz] { animation: none; } .salas-buzz-note { animation: none; } }

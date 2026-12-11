@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useStationTracks } from "@/ui/radio/useStationTracks";
 import { Avatar } from "./Avatar";
 import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
+import { RoomIcon, roomLook } from "./roomLook";
 import { useLobby } from "./Shell";
 
 export function LobbyView() {
@@ -39,21 +40,24 @@ export function LobbyView() {
         <ul className="salas-lobby-grid">
           {lobby?.rooms.map((r) => (
             <li key={r.id}>
-              <Link href={`/salas/${r.slug}`} className="salas-room-card">
-                <span className="salas-room-top">
-                  <span className="salas-room-freq mono">{r.frequency ?? r.title.slice(0, 2).toUpperCase()}</span>
-                  <span className="salas-room-online mono" data-empty={r.online === 0 || undefined}>
-                    <span className="salas-room-dot" aria-hidden="true" />
-                    {r.online > 0 ? `${r.online} en línea` : "Sin nadie aún"}
+              <Link href={`/salas/${r.slug}`} className="salas-room-card" style={{ ["--room" as string]: roomLook(r.slug).color }}>
+                <RoomIcon slug={r.slug} />
+                <span className="salas-room-body">
+                  <span className="salas-room-top">
+                    <span className="salas-room-freq mono">{r.frequency ?? r.title.slice(0, 2).toUpperCase()}</span>
+                    <span className="salas-room-online mono" data-empty={r.online === 0 || undefined}>
+                      <span className="salas-room-dot" aria-hidden="true" />
+                      {r.online > 0 ? `${r.online} en línea` : "Sin nadie aún"}
+                    </span>
                   </span>
-                </span>
-                <span className="display-wide salas-room-title">{r.title}</span>
-                {r.description && <span className="salas-room-desc">{r.description}</span>}
-                <span className="salas-room-go mono">
-                  Entrar
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
+                  <span className="display-wide salas-room-title">{r.title}</span>
+                  {r.description && <span className="salas-room-desc">{r.description}</span>}
+                  <span className="salas-room-go mono">
+                    Entrar
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </span>
                 </span>
               </Link>
             </li>

@@ -124,6 +124,10 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
           if (q.user && e.userIds.includes(q.user.id)) send("cameras", {});
           return;
         }
+        if (e.type === "buzz") {
+          if (q.user?.id === e.toUserId && e.roomId === roomId) send("buzz", { name: e.fromName });
+          return;
+        }
         if (e.type !== "me" && e.roomId !== undefined && e.roomId !== roomId) return;
         if (e.type === "presence") {
           if (peopleTimer) return;

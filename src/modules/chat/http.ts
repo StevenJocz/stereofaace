@@ -10,6 +10,7 @@ import { ipHash } from "./ip-mutes";
 import { roomFullFor, MAX_ROOM_USERS } from "./presence";
 import { publish } from "./hub";
 import { setStatus, type PresenceStatus } from "./presence";
+import { sendBuzz } from "./buzz";
 import { publishToken, watchToken } from "./cam-video";
 import { answerCameraRequest, cameraState, endCameraAccess, requestCamera, setCameraOn } from "./cameras";
 import { getStyle, saveStyle, validateStyle } from "./style";
@@ -46,7 +47,7 @@ function tooFast(retryAfterMs: number, message: string): Response {
   return Response.json({ error: message }, { status: 429, headers: { ...NO_STORE, "retry-after": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } });
 }
 
-const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden", "chat_protected", "not_in_room"]);
+const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden", "chat_protected", "not_in_room", "buzz_blocked", "buzz_busy"]);
 
 /** Errores esperables del chat público → respuestas claras; lo inesperado se registra y no se detalla. */
 async function publicGuard(work: () => Promise<Response>): Promise<Response> {
@@ -55,7 +56,7 @@ async function publicGuard(work: () => Promise<Response>): Promise<Response> {
   } catch (error) {
     if (error instanceof ForbiddenError) return json({ error: "No tienes permiso para moderar." }, 403);
     if (error instanceof ZodError) return json({ error: error.issues[0]?.message ?? "Datos no válidos." }, 400);
-    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "auth_required" ? 401 : error.code === "not_found" ? 404 : error.code === "video_unavailable" ? 503 : FORBIDDEN_CODES.has(error.code) ? 403 : 400);
+    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "auth_required" ? 401 : error.code === "not_found" ? 404 : error.code === "video_unavailable" ? 503 : error.code === "buzz_cooldown" ? 429 : FORBIDDEN_CODES.has(error.code) ? 403 : 400);
     console.error("[chat]", error);
     return json({ error: "No se pudo completar la petición." }, 500);
   }
@@ -205,6 +206,21 @@ export function chatStatusHandler(db: Db, user: SessionUser | null, request: Req
     const room = await roomOf(db, b.room, user);
     if (!setStatus(room.id, user.id, { status, idle })) throw new DomainError("not_in_room", "Entra a la sala para cambiar tu estado.");
     publish({ type: "presence", roomId: room.id });
+    return json({ ok: true });
+  });
+}
+
+/** Zumbido a otra persona de la sala: POST {room, username}. Solo cuentas. */
+export function chatBuzzHandler(db: Db, user: SessionUser | null, request: Request, ip: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(await request.json().catch(() => null));
+    if (!b || typeof b.username !== "string") return json({ error: "Datos no válidos." }, 400);
+    const byIp = rateLimit(`chat:buzz:ip:${ip}`, 30, 60_000);
+    if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados zumbidos desde tu conexión. Espera un momento.");
+    const room = await roomOf(db, b.room, user);
+    await sendBuzz(db, room.id, user.id, await userIdByUsername(db, b.username));
     return json({ ok: true });
   });
 }

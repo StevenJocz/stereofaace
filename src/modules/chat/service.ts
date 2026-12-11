@@ -120,6 +120,38 @@ export async function assertNotMuted(db: Db, clientId: string, now: Date, roomId
   if (m && m.until.getTime() > now.getTime()) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
 }
 
+/* ───────────── Anti-spam: el mismo mensaje repetido ───────────── */
+
+/** Cuántas veces puede enviar alguien el mismo mensaje; el siguiente intento lo silencia. */
+export const SPAM_MAX_REPEATS = 5;
+/** Ventana en la que se cuentan las repeticiones. */
+const SPAM_WINDOW_MS = 10 * 60_000;
+/** Duración del silencio automático. */
+export const SPAM_MUTE_MINUTES = 10;
+
+/** «Hola  mundo!», «HOLA MUNDO» y «hola mundo...» son el mismo mensaje: sin mayúsculas, tildes, signos ni espacios de más. */
+const sameText = (raw: string) => raw.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Si quien escribe ya envió este mismo texto `SPAM_MAX_REPEATS` veces en los últimos minutos, lo silencia solo (en esta sala,
+ * y por conexión) y rechaza el mensaje. Sin equipo de por medio: la sanción es automática y caduca sola.
+ */
+async function assertNotRepeating(db: Db, input: { clientId: string; userId?: string; ipHash?: string }, body: string | null, roomId: string, now: Date): Promise<void> {
+  const key = body ? sameText(body) : "";
+  if (!key) return;
+  const rows = await db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.conversationId, roomId), eq(messages.clientId, input.clientId), isNotNull(messages.body), gt(messages.createdAt, new Date(now.getTime() - SPAM_WINDOW_MS))));
+  if (rows.filter((r) => r.body && sameText(r.body) === key).length < SPAM_MAX_REPEATS) return;
+  const until = new Date(now.getTime() + SPAM_MUTE_MINUTES * 60_000);
+  if (input.userId) await db.insert(roomMembers).values({ conversationId: roomId, userId: input.userId, mutedUntil: until }).onConflictDoUpdate({ target: [roomMembers.conversationId, roomMembers.userId], set: { mutedUntil: until } });
+  else await db.insert(chatMutes).values({ clientId: input.clientId, until, createdBy: null }).onConflictDoUpdate({ target: chatMutes.clientId, set: { until } });
+  if (input.ipHash) await muteIp(db, input.ipHash, SPAM_MUTE_MINUTES, null, now);
+  publish({ type: "me", clientId: input.clientId });
+  throw new DomainError("chat_muted", `Te silenciamos ${SPAM_MUTE_MINUTES} minutos por repetir el mismo mensaje.`);
+}
+
 /* ───────────── Identidad: solo con cuenta ───────────── */
 
 export type ChatIdentity = { clientId: string; nickname: string; verified: boolean };
@@ -163,6 +195,7 @@ export async function postMessage(
   if (input.ipHash && !account?.powers.canModerate && (await isIpMuted(db, input.ipHash, now))) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
   if (input.announce && !account?.powers.canAnnounce) throw new DomainError("chat_forbidden", "No puedes publicar anuncios.");
   if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db, roomId))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
+  if (!account?.powers.canModerate) await assertNotRepeating(db, input, v.body, roomId, now);
   const style = account?.id ? await getStyle(db, account.id) : null;
   const att = input.attachment;
   if (att?.kind === "yt" && !/^[\w-]{11}$/.test(att.videoId)) throw new DomainError("bad_media", "Ese video de YouTube no es válido.");

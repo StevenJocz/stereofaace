@@ -21,7 +21,7 @@ const MENU_H = 320;
 
 const REASONS = { spam: "Spam", ofensivo: "Ofensivo", suplantacion: "Suplantación", derechos: "Derechos de autor", otro: "Otro" } as const;
 
-export function ProfileSheet({ target, signedIn, onAskCamera, onClose }: { target: SheetTarget; signedIn: boolean; onAskCamera?: (username: string) => Promise<boolean>; onClose: () => void }) {
+export function ProfileSheet({ target, signedIn, onAskCamera, onBuzz, onClose }: { target: SheetTarget; signedIn: boolean; onAskCamera?: (username: string) => Promise<boolean>; onBuzz?: (username: string) => Promise<string | null>; onClose: () => void }) {
   const [card, setCard] = useState<ProfileCard | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [reporting, setReporting] = useState(false);
@@ -63,6 +63,12 @@ export function ProfileSheet({ target, signedIn, onAskCamera, onClose }: { targe
     if (!card?.username || !onAskCamera) return;
     if (await onAskCamera(card.username)) setNote({ ok: true, text: `Solicitud enviada a ${target.nickname}.` });
     else setNote({ ok: false, text: "No se pudo pedir la cámara. Revisa el aviso en la sala." });
+  };
+
+  const buzz = async () => {
+    if (!card?.username || !onBuzz) return;
+    const error = await onBuzz(card.username);
+    setNote(error ? { ok: false, text: error } : { ok: true, text: `Zumbido enviado a ${target.nickname}.` });
   };
 
   const block = async () => {
@@ -109,6 +115,13 @@ export function ProfileSheet({ target, signedIn, onAskCamera, onClose }: { targe
           <li>
             <button type="button" onClick={() => void askCamera()}>
               <span aria-hidden="true">▶</span>Solicitar cámara
+            </button>
+          </li>
+        )}
+        {card?.username && canAct && onBuzz && (
+          <li>
+            <button type="button" onClick={() => void buzz()}>
+              <span aria-hidden="true">≋</span>Enviar zumbido
             </button>
           </li>
         )}
