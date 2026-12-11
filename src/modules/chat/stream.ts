@@ -5,7 +5,8 @@ import { subscribe, type HubEvent } from "./hub";
 import { viewerOf } from "./http";
 import { getRoom, openRoom } from "./rooms";
 import { DomainError } from "@/lib/errors";
-import { chatPowers } from "./roles";
+import { chatPowers, userIdOfClient } from "./roles";
+import { blockedIds } from "./blocks";
 import { join } from "./presence";
 import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
@@ -31,14 +32,14 @@ async function meOf(db: Db, user: SessionUser | null, roomId: string) {
   return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user, roomId)), blocked }, clientId };
 }
 
-async function replay(db: Db, roomId: string, after: number | undefined, clientId: string | undefined) {
-  const latest = async (reset: boolean) => ({ ...(await listMessages(db, { roomId, clientId })), reset });
+async function replay(db: Db, roomId: string, after: number | undefined, clientId: string | undefined, viewerId: string | undefined) {
+  const latest = async (reset: boolean) => ({ ...(await listMessages(db, { roomId, clientId, viewerId })), reset });
   if (after === undefined) return latest(false);
   const found: PublicMessage[] = [];
   // Se repiten unos pocos anteriores por si dos mensajes se guardaron en desorden; el navegador descarta duplicados.
   let cursor = Math.max(after - 10, 0);
   for (;;) {
-    const page = await listMessages(db, { roomId, after: cursor, clientId, limit: 100 });
+    const page = await listMessages(db, { roomId, after: cursor, clientId, viewerId, limit: 100 });
     found.push(...page.messages);
     if (page.messages.length < 100) return { messages: found, last: page.last, hasMore: false, reset: false };
     if (found.length >= MAX_REPLAY) return latest(true);
@@ -76,10 +77,16 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       let clientId: string | null = null;
       // Se recuerda aquí para no consultar la base en cada mensaje por cada persona conectada.
       let enabled = false;
+      let blocked = new Set<string>();
       const handle = async (e: HubEvent) => {
+        if (e.type === "blocks") {
+          if (e.clientId === clientId) await hello(true);
+          return;
+        }
         if (e.type !== "me" && e.roomId !== undefined && e.roomId !== roomId) return;
         if (e.type === "message") {
-          if (enabled) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
+          const author = userIdOfClient(e.clientId);
+          if (enabled && !(author && blocked.has(author) && e.message.kind !== "announcement")) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
         } else if (e.type === "delete") send("delete", { id: e.id });
         else if (e.type === "state") {
           if (!(await openRoom(db, roomId, { signedIn: q.user !== null }))) {
@@ -98,13 +105,15 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         }
       };
 
-      async function hello() {
+      /** `reset`: se empieza de cero (por ejemplo, tras bloquear a alguien). */
+      async function hello(reset = false) {
+        blocked = new Set(q.user ? await blockedIds(db, q.user.id) : []);
         const state = await meOf(db, q.user, roomId);
         clientId = state.clientId;
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;
-        const history = config.enabled ? await replay(db, roomId, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
-        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
+        const history = config.enabled ? await replay(db, roomId, reset ? undefined : q.after, clientId ?? undefined, q.user?.id) : { messages: [], hasMore: false, reset: false };
+        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: reset || history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
       }
 
       // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
@@ -140,7 +149,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       q.signal.addEventListener("abort", () => close());
       // Suscribirse ANTES de leer la base: así no se pierde nada de lo que ocurra entre medias.
       unsubscribe = subscribe((e) => enqueue(() => handle(e)));
-      enqueue(hello);
+      enqueue(() => hello());
       leave = join(roomId, q.user?.id ?? q.ip, q.user?.id ?? null);
       timers.ping = setInterval(() => write(": ping\n\n"), PING_MS);
     },

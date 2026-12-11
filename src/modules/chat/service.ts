@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
@@ -10,6 +10,7 @@ import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
+import { blockedIds } from "./blocks";
 import { GENERAL_ID } from "./conversations";
 import { publish } from "./hub";
 import { chatMembers, chatMutes, conversations, messages, roomMembers, songRequests } from "./schema";
@@ -175,12 +176,15 @@ const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
 /** Solo mensajes de salas: grupos y privados no se moderan ni se tocan desde aquí. */
 const inARoom = (db: Db) => inArray(messages.conversationId, db.select({ id: conversations.id }).from(conversations).where(eq(conversations.kind, "room")));
 
-type ListQ = { after?: number; before?: number; clientId?: string; limit?: number; roomId?: string };
+type ListQ = { after?: number; before?: number; clientId?: string; limit?: number; roomId?: string; viewerId?: string };
 
 /** Sin cursor o con `before`: los últimos N (y si quedan anteriores). Con `after`: lo nuevo en orden. */
 async function loadMessages(db: Db, q: ListQ) {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 100);
-  const base = and(eq(messages.conversationId, q.roomId ?? GENERAL_ID), isNull(messages.deletedAt));
+  const blocked = q.viewerId ? await blockedIds(db, q.viewerId) : [];
+  // Lo de las personas bloqueadas no sale de la base (los anuncios sí).
+  const visible = blocked.length ? or(isNull(messages.authorId), notInArray(messages.authorId, blocked), eq(messages.kind, "announcement")) : undefined;
+  const base = and(eq(messages.conversationId, q.roomId ?? GENERAL_ID), isNull(messages.deletedAt), visible);
   if (q.after !== undefined) {
     const rows = await db.select().from(messages).where(and(base, gt(messages.seq, q.after))).orderBy(asc(messages.seq)).limit(limit);
     return { rows, hasMore: false };

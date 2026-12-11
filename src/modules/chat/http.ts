@@ -79,7 +79,7 @@ export function publicChatGet(db: Db, q: { after: string | null; before?: string
   return publicGuard(async () => {
     const room = await roomOf(db, q.room, q.user);
     const viewer = await viewerOf(db, q.user);
-    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { roomId: room.id, after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
+    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { roomId: room.id, viewerId: q.user?.id, after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
     return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname } });
   });
 }

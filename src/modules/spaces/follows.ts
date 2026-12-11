@@ -1,6 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
+import { userBlocks } from "@/modules/chat/schema";
 import { spaceFollows, spaceProfiles } from "./schema";
 import { normalizeUsername } from "./username";
 
@@ -47,6 +48,9 @@ export async function follow(db: Db, followerId: string, usernameRaw: string): P
   if (mine.status === "disabled") throw new DomainError("space_disabled", "Tu Space está desactivado: no puedes seguir a otras personas.");
   const followedId = await target(db, usernameRaw);
   if (followedId === followerId) throw new DomainError("self_follow", "No puedes seguirte a ti misma o a ti mismo.");
+  const [blockedPair] = await db.select({ id: userBlocks.id }).from(userBlocks).where(or(and(eq(userBlocks.blockerId, followedId), eq(userBlocks.blockedId, followerId)), and(eq(userBlocks.blockerId, followerId), eq(userBlocks.blockedId, followedId))));
+  // Mismo aviso que si no existiera: no se revela quién bloqueó a quién.
+  if (blockedPair) throw new DomainError("not_found", "Ese Space no existe.");
   if (!(await isFollowing(db, followerId, followedId))) {
     const [{ c }] = await db.select({ c: sql<number>`count(*)` }).from(spaceFollows).where(eq(spaceFollows.followerId, followerId));
     if (Number(c) >= MAX_FOLLOWING) throw new DomainError("follow_limit", `Llegaste al máximo de ${MAX_FOLLOWING} cuentas seguidas.`);
