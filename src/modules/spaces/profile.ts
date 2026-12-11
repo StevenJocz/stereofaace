@@ -36,7 +36,7 @@ const linksSchema = z
     return out;
   });
 
-const privacySchema = z.object({ listed: z.boolean(), showLocation: z.boolean(), showJoined: z.boolean(), showLinks: z.boolean(), showFavorites: z.boolean(), showFollows: z.boolean().default(true) }).strict();
+const privacySchema = z.object({ listed: z.boolean(), showLocation: z.boolean(), showJoined: z.boolean(), showLinks: z.boolean(), showFavorites: z.boolean(), showFollows: z.boolean().default(true), showOnline: z.boolean().default(true) }).strict();
 
 export const profileSchema = z.object({
   displayName: text(40).refine((s) => s.length >= 1, "Escribe cómo quieres que te vean"),

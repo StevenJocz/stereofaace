@@ -6,6 +6,7 @@ import { viewerOf } from "./http";
 import { getRoom, openRoom } from "./rooms";
 import { DomainError } from "@/lib/errors";
 import { chatPowers } from "./roles";
+import { join } from "./presence";
 import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
 
@@ -117,10 +118,12 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
 
       const timers: { ping?: ReturnType<typeof setInterval> } = {};
       let unsubscribe = () => {};
+      let leave = () => {};
       close = () => {
         if (closed) return;
         closed = true;
         unsubscribe();
+        leave();
         clearInterval(timers.ping);
         const left = (conns.byIp.get(q.ip) ?? 1) - 1;
         if (left > 0) conns.byIp.set(q.ip, left);
@@ -138,6 +141,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       // Suscribirse ANTES de leer la base: así no se pierde nada de lo que ocurra entre medias.
       unsubscribe = subscribe((e) => enqueue(() => handle(e)));
       enqueue(hello);
+      leave = join(roomId, q.user?.id ?? q.ip, q.user?.id ?? null);
       timers.ping = setInterval(() => write(": ping\n\n"), PING_MS);
     },
     cancel() {
