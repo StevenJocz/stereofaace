@@ -3,8 +3,8 @@
   display: grid;
   grid-template-columns: 5.5rem 15rem minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  /* La cabecera del sitio mide unos 4.4rem; el relleno del body ya reserva el sitio del reproductor. */
-  height: calc(100dvh - var(--radio-h, 5.5rem) - 4.4rem);
+  /* La cabecera del sitio mide unos 4.4rem; --radio-h solo existe cuando el reproductor está a la vista. */
+  height: calc(100dvh - var(--radio-h, 0px) - 4.4rem);
   min-height: 24rem;
 }
 .salas-rail {
@@ -267,7 +267,7 @@
 .salas-sheet {
   position: fixed;
   right: 1rem;
-  bottom: calc(var(--radio-h, 5.5rem) + 0.75rem);
+  bottom: calc(var(--radio-h, 0px) + 0.75rem);
   z-index: 75;
   width: min(21rem, calc(100vw - 2rem));
   max-height: 70dvh;
