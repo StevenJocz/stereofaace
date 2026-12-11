@@ -30,13 +30,15 @@ function tooFast(retryAfterMs: number, message: string): Response {
   return Response.json({ error: message }, { status: 429, headers: { ...NO_STORE, "retry-after": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } });
 }
 
+const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden"]);
+
 /** Errores esperables del chat público → respuestas claras; lo inesperado se registra y no se detalla. */
 async function publicGuard(work: () => Promise<Response>): Promise<Response> {
   try {
     return await work();
   } catch (error) {
     if (error instanceof ZodError) return json({ error: error.issues[0]?.message ?? "Datos no válidos." }, 400);
-    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "chat_off" || error.code === "chat_muted" || error.code === "requests_off" ? 403 : 400);
+    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, FORBIDDEN_CODES.has(error.code) ? 403 : 400);
     console.error("[chat]", error);
     return json({ error: "No se pudo completar la petición." }, 500);
   }
@@ -81,7 +83,7 @@ export function publicChatPost(db: Db, body: unknown, ip: string, user: SessionU
     if (!byClient.ok) return tooFast(byClient.retryAfterMs, "Vas muy rápido: espera un par de segundos.");
     const byIp = rateLimit(`chat:ip:${ip}`, 15, 30_000);
     if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados mensajes desde tu conexión. Espera un momento.");
-    const m = await postMessage(db, { clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, text: str(b.text) || undefined, gif: str(b.gif) || undefined });
+    const m = await postMessage(db, { clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, text: str(b.text) || undefined, gif: str(b.gif) || undefined, announce: b.announce === true });
     return json({ message: m }, 201);
   });
 }
