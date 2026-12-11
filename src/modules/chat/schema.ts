@@ -21,6 +21,10 @@ export const chatMessages = pgTable(
     note: text("note"),
     /** Clave de un GIF de la bandeja predefinida. */
     gif: text("gif"),
+    /** Cuenta que lo escribió (nulo en mensajes anteriores a la comunidad). */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Insignia en el chat al momento de escribir: admin, moderator o speaker. */
+    authorRole: text("author_role"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -54,3 +58,15 @@ export const songRequests = pgTable(
   },
   (t) => [index("song_requests_status_idx").on(t.status, t.createdAt)],
 );
+
+/** Nombramientos y expulsiones del chat. No cambian el rol de la cuenta. */
+export const chatMembers = pgTable("chat_members", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** moderator | speaker | nulo */
+  role: text("role"),
+  bannedAt: timestamp("banned_at", { withTimezone: true }),
+  bannedBy: uuid("banned_by").references(() => users.id, { onDelete: "set null" }),
+  ...timestamps,
+});
