@@ -111,3 +111,16 @@ export async function setRoomArchived(db: Db, actor: Actor | null, id: string, a
   await recordAudit(db, { userId: actor.id, action: archived ? "room.archive" : "room.restore", entity: "room", entityId: id });
   publish({ type: "state", roomId: id });
 }
+
+/** Sube (-1) o baja (1) una sala en la lista. */
+export async function moveRoom(db: Db, actor: Actor | null, id: string, step: -1 | 1): Promise<void> {
+  assertCan(actor, "room:manage");
+  const rooms = await listRooms(db, { signedIn: true, includeArchived: true });
+  const from = rooms.findIndex((r) => r.id === id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= rooms.length) return;
+  [rooms[from], rooms[to]] = [rooms[to], rooms[from]];
+  // Se renumeran todas: así dos posiciones repetidas no dejan el orden a medias.
+  for (const [position, room] of rooms.entries()) await db.update(conversations).set({ position }).where(eq(conversations.id, room.id));
+  await recordAudit(db, { userId: actor.id, action: "room.move", entity: "room", entityId: id, diff: { step } });
+}
