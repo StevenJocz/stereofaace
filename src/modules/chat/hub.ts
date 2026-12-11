@@ -5,9 +5,10 @@ import type { PublicMessage } from "./service";
  * contenedor web (con varios habría que pasar a LISTEN/NOTIFY de PostgreSQL).
  */
 export type HubEvent =
-  | { type: "message"; message: PublicMessage; clientId: string }
-  | { type: "delete"; id: number }
-  | { type: "state" }
+  | { type: "message"; roomId: string; message: PublicMessage; clientId: string }
+  | { type: "delete"; roomId: string; id: number }
+  /** Sin sala: cambió algo de todas (interruptor general del chat). */
+  | { type: "state"; roomId?: string }
   | { type: "me"; clientId: string };
 
 type Listener = (e: HubEvent) => void;

@@ -8,7 +8,8 @@ const ipOf = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.tr
 /** Chat en tiempo real (SSE). Al reconectar, el navegador envía `Last-Event-ID`. */
 export async function GET(request: Request) {
   await connection();
-  const raw = request.headers.get("last-event-id") ?? new URL(request.url).searchParams.get("after");
+  const params = new URL(request.url).searchParams;
+  const raw = request.headers.get("last-event-id") ?? params.get("after");
   const after = raw !== null && /^\d{1,15}$/.test(raw) ? Number(raw) : undefined;
-  return chatStream(await getDb(), { after, user: await getCurrentUser(), ip: ipOf(request), signal: request.signal });
+  return chatStream(await getDb(), { after, user: await getCurrentUser(), ip: ipOf(request), signal: request.signal, room: params.get("room") });
 }

@@ -84,16 +84,16 @@ async function accountOf(db: Db, userId: string | null | undefined): Promise<{ i
 
 const badge = (p: ChatPowers | undefined): Exclude<ChatRole, "member"> | null => (p && p.role !== "member" ? p.role : null);
 
-export async function getSpeakersOnly(db: Db): Promise<boolean> {
-  const [c] = await db.select({ v: conversations.speakersOnly }).from(conversations).where(eq(conversations.id, GENERAL_ID));
+export async function getSpeakersOnly(db: Db, roomId: string = GENERAL_ID): Promise<boolean> {
+  const [c] = await db.select({ v: conversations.speakersOnly }).from(conversations).where(eq(conversations.id, roomId));
   return c?.v ?? false;
 }
 
-export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolean): Promise<void> {
+export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolean, roomId: string = GENERAL_ID): Promise<void> {
   await assertModerator(db, actor);
-  await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, GENERAL_ID));
-  await recordAudit(db, { userId: actor!.id, action: "chat.speakers_only", entity: "chat", entityId: GENERAL_ID, diff: { value } });
-  publish({ type: "state" });
+  await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, roomId));
+  await recordAudit(db, { userId: actor!.id, action: "chat.speakers_only", entity: "chat", entityId: roomId, diff: { value } });
+  publish({ type: "state", roomId });
 }
 
 export async function assertNotMuted(db: Db, clientId: string, now: Date) {
@@ -133,22 +133,25 @@ export type AdminMessage = PublicMessage & { clientId: string };
 
 export async function postMessage(
   db: Db,
-  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean; announce?: boolean },
+  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean; announce?: boolean; roomId?: string },
   now: Date = new Date(),
 ): Promise<PublicMessage> {
   const cfg = await getChatConfig(db);
   if (!cfg.enabled) throw new DomainError("chat_off", "El chat está apagado en este momento.");
   const v = validateMessage(input);
+  const roomId = input.roomId ?? GENERAL_ID;
+  const [room] = await db.select({ kind: conversations.kind, archivedAt: conversations.archivedAt }).from(conversations).where(eq(conversations.id, roomId));
+  if (room?.kind !== "room" || room.archivedAt) throw new DomainError("not_found", "Esa sala no existe.");
   if (v.gif?.startsWith("u:") && !(await gifUsable(db, v.gif))) throw new DomainError("bad_gif", "Ese GIF ya no está disponible.");
   await assertNotMuted(db, input.clientId, now);
   const account = await accountOf(db, input.userId);
   if (input.announce && !account?.powers.canAnnounce) throw new DomainError("chat_forbidden", "No puedes publicar anuncios.");
-  if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
+  if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db, roomId))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
   const [row] = await db
     .insert(messages)
-    .values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
+    .values({ conversationId: roomId, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
     .returning();
-  publish({ type: "message", message: toPublic(row, false), clientId: row.clientId });
+  publish({ type: "message", roomId, message: toPublic(row, false), clientId: row.clientId });
   return toPublic(row, true);
 }
 
@@ -167,12 +170,15 @@ const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   mine,
 });
 
-type ListQ = { after?: number; before?: number; clientId?: string; limit?: number };
+/** Solo mensajes de salas: grupos y privados no se moderan ni se tocan desde aquí. */
+const inARoom = (db: Db) => inArray(messages.conversationId, db.select({ id: conversations.id }).from(conversations).where(eq(conversations.kind, "room")));
+
+type ListQ = { after?: number; before?: number; clientId?: string; limit?: number; roomId?: string };
 
 /** Sin cursor o con `before`: los últimos N (y si quedan anteriores). Con `after`: lo nuevo en orden. */
 async function loadMessages(db: Db, q: ListQ) {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 100);
-  const base = and(eq(messages.conversationId, GENERAL_ID), isNull(messages.deletedAt));
+  const base = and(eq(messages.conversationId, q.roomId ?? GENERAL_ID), isNull(messages.deletedAt));
   if (q.after !== undefined) {
     const rows = await db.select().from(messages).where(and(base, gt(messages.seq, q.after))).orderBy(asc(messages.seq)).limit(limit);
     return { rows, hasMore: false };
@@ -204,8 +210,8 @@ export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): 
 
 export async function deleteMessage(db: Db, actor: Actor | null, seq: number): Promise<void> {
   await assertModerator(db, actor);
-  const gone = await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq))).returning({ seq: messages.seq });
-  if (gone.length) publish({ type: "delete", id: seq });
+  const [gone] = await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.seq, seq), inARoom(db))).returning({ roomId: messages.conversationId });
+  if (gone) publish({ type: "delete", roomId: gone.roomId, id: seq });
   await recordAudit(db, { userId: actor!.id, action: "chat.delete", entity: "chat", entityId: String(seq) });
 }
 
@@ -259,7 +265,7 @@ export async function createRequest(
   const account = await accountOf(db, userIdOfClient(input.clientId));
   if (cfg.enabled && (account?.powers.canSpeakRestricted || !(await getSpeakersOnly(db)))) {
     const [card] = await db.insert(messages).values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now }).returning();
-    publish({ type: "message", message: toPublic(card, false), clientId: card.clientId });
+    publish({ type: "message", roomId: GENERAL_ID, message: toPublic(card, false), clientId: card.clientId });
   }
   return { id: row.id, duplicate: false };
 }
@@ -293,14 +299,14 @@ export async function setRequestStatus(db: Db, actor: Actor | null, id: string, 
 }
 
 /** Autor de un mensaje de la sala, para moderar a partir de él sin exponer identificadores al navegador. */
-export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: string; userId: string | null }> {
-  const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId }).from(messages).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
+export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: string; userId: string | null; roomId: string }> {
+  const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId, roomId: messages.conversationId }).from(messages).where(and(eq(messages.seq, seq), inARoom(db)));
   if (!m) throw new DomainError("not_found", "Ese mensaje ya no existe.");
-  return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId) };
+  return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId), roomId: m.roomId };
 }
 
 /** Los últimos borrados de la sala: quien reconecta los quita de su pantalla. */
-export async function listRemoved(db: Db): Promise<number[]> {
-  const rows = await db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.conversationId, GENERAL_ID), isNotNull(messages.deletedAt))).orderBy(desc(messages.deletedAt)).limit(200);
+export async function listRemoved(db: Db, roomId: string = GENERAL_ID): Promise<number[]> {
+  const rows = await db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.conversationId, roomId), isNotNull(messages.deletedAt))).orderBy(desc(messages.deletedAt)).limit(200);
   return rows.map((r) => r.seq);
 }

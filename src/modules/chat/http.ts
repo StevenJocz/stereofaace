@@ -4,6 +4,7 @@ import { DomainError } from "@/lib/errors";
 import { sameOrigin } from "@/lib/csrf";
 import { rateLimit } from "@/lib/rate-limit";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
+import { getRoom } from "./rooms";
 import { banUser, listSanctioned, setChatRole, unbanUser } from "./moderation";
 import { guarded, reply } from "@/modules/studio/http";
 import type { SessionUser } from "@/modules/users/auth";
@@ -43,7 +44,7 @@ async function publicGuard(work: () => Promise<Response>): Promise<Response> {
   } catch (error) {
     if (error instanceof ForbiddenError) return json({ error: "No tienes permiso para moderar." }, 403);
     if (error instanceof ZodError) return json({ error: error.issues[0]?.message ?? "Datos no válidos." }, 400);
-    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, FORBIDDEN_CODES.has(error.code) ? 403 : 400);
+    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "auth_required" ? 401 : error.code === "not_found" ? 404 : FORBIDDEN_CODES.has(error.code) ? 403 : 400);
     console.error("[chat]", error);
     return json({ error: "No se pudo completar la petición." }, 500);
   }
@@ -66,14 +67,18 @@ export async function viewerOf(db: Db, user: SessionUser | null): Promise<{ sign
   }
 }
 
+/** Sala pedida por su dirección (General si no se dice), ya comprobado que quien mira puede verla. */
+const roomOf = (db: Db, slug: unknown, user: SessionUser | null) => getRoom(db, typeof slug === "string" && slug ? slug : "general", { signedIn: user !== null });
+
 const cursor = (v: string | null) => (v !== null && /^\d{1,15}$/.test(v) ? Number(v) : undefined);
 
 /* ───────────── Público ───────────── */
 
-export function publicChatGet(db: Db, q: { after: string | null; before?: string | null; user: SessionUser | null }): Promise<Response> {
+export function publicChatGet(db: Db, q: { after: string | null; before?: string | null; user: SessionUser | null; room?: string | null }): Promise<Response> {
   return publicGuard(async () => {
+    const room = await roomOf(db, q.room, q.user);
     const viewer = await viewerOf(db, q.user);
-    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
+    const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { roomId: room.id, after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
     return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname } });
   });
 }
@@ -88,7 +93,8 @@ export function publicChatPost(db: Db, body: unknown, ip: string, user: SessionU
     if (!byClient.ok) return tooFast(byClient.retryAfterMs, "Vas muy rápido: espera un par de segundos.");
     const byIp = rateLimit(`chat:ip:${ip}`, 15, 30_000);
     if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados mensajes desde tu conexión. Espera un momento.");
-    const m = await postMessage(db, { clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, text: str(b.text) || undefined, gif: str(b.gif) || undefined, announce: b.announce === true });
+    const room = await roomOf(db, b.room, user);
+    const m = await postMessage(db, { roomId: room.id, clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, text: str(b.text) || undefined, gif: str(b.gif) || undefined, announce: b.announce === true });
     return json({ message: m }, 201);
   });
 }
@@ -162,7 +168,7 @@ export function chatModerateHandler(db: Db, user: SessionUser | null, request: R
         break;
       case "speakersOnly":
         if (typeof b.value !== "boolean") return bad();
-        await setSpeakersOnly(db, user, b.value);
+        await setSpeakersOnly(db, user, b.value, (await roomOf(db, b.room, user)).id);
         break;
       default:
         return bad();

@@ -9,7 +9,7 @@ const ipOf = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.tr
 export async function GET(request: Request) {
   await connection();
   const p = new URL(request.url).searchParams;
-  return publicChatGet(await getDb(), { after: p.get("after"), before: p.get("before"), user: await getCurrentUser() });
+  return publicChatGet(await getDb(), { after: p.get("after"), before: p.get("before"), room: p.get("room"), user: await getCurrentUser() });
 }
 
 export async function POST(request: Request) {
