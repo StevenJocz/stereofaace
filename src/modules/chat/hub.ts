@@ -17,7 +17,9 @@ export type HubEvent =
   /** Alguien con cuenta abrió la sala: aviso de bienvenida para todos (no se guarda). */
   | { type: "welcome"; roomId: string; name: string; userId: string }
   /** Cambió una solicitud de cámara: solo les interesa a estas cuentas. */
-  | { type: "cameras"; userIds: string[] };
+  | { type: "cameras"; userIds: string[] }
+  /** Zumbido para una cuenta de la sala. */
+  | { type: "buzz"; roomId: string; toUserId: string; fromName: string };
 
 type Listener = (e: HubEvent) => void;
 

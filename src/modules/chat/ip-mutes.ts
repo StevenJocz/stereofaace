@@ -16,7 +16,7 @@ const PURGE_EVERY_MS = 10 * 60_000;
 export const ipHash = (ip: string): string => createHash("sha256").update(`stereoface-chat-ip:${process.env.CHAT_IP_SECRET ?? ""}:${ip}`).digest("hex").slice(0, 32);
 
 /** Silencia esa conexión; nunca más de una hora. */
-export async function muteIp(db: Db, hash: string, minutes: number, createdBy: string, now: Date): Promise<void> {
+export async function muteIp(db: Db, hash: string, minutes: number, createdBy: string | null, now: Date): Promise<void> {
   const until = new Date(now.getTime() + Math.min(minutes, IP_MUTE_MAX_MINUTES) * 60_000);
   await db.insert(chatIpMutes).values({ ipHash: hash, until, createdBy, createdAt: now }).onConflictDoUpdate({ target: chatIpMutes.ipHash, set: { until, createdBy, createdAt: now } });
 }

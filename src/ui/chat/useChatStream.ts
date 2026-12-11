@@ -25,6 +25,8 @@ export function useChatStream(open: boolean, room = "general") {
   const [presence, setPresence] = useState<{ people: Person[]; online: number }>({ people: [], online: 0 });
   const [notices, setNotices] = useState<Notice[]>([]);
   const [camerasTick, setCamerasTick] = useState(0);
+  const [buzz, setBuzz] = useState<{ key: number; name: string } | null>(null);
+  const buzzSeq = useRef(0);
   const lastRef = useRef<number | undefined>(undefined);
   const noticeSeq = useRef(0);
 
@@ -59,6 +61,7 @@ export function useChatStream(open: boolean, room = "general") {
         setFull(true);
       });
       on("cameras", () => setCamerasTick((n) => n + 1));
+      on<{ name: string }>("buzz", ({ name }) => setBuzz({ key: ++buzzSeq.current, name }));
       on<{ people: Person[]; online: number }>("presence", setPresence);
       on<{ name: string }>("welcome", ({ name }) => setNotices((cur) => [...cur, { key: ++noticeSeq.current, name, afterId: lastRef.current ?? 0 }].slice(-30)));
       on<PublicMessage>("message", (m) => {
@@ -105,5 +108,5 @@ export function useChatStream(open: boolean, room = "general") {
 
   const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
 
-  return { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, ...presence, loadOlder, addLocal };
+  return { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, buzz, ...presence, loadOlder, addLocal };
 }

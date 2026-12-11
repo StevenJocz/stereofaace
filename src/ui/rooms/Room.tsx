@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { postJson } from "@/ui/chat/chat-client";
 import type { Person } from "@/modules/chat/presence";
 import type { Room } from "@/modules/chat/rooms";
 import { Composer } from "@/ui/chat/Composer";
@@ -12,11 +13,12 @@ import { Avatar } from "./Avatar";
 import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
 import { useLobby } from "./Shell";
 import { Stories } from "./Stories";
+import { RoomIcon, roomLook } from "./roomLook";
 import { STATUS_LABEL, StatusPicker, usePresenceStatus } from "./Status";
 import { CameraRequests, FloatingCameras, useCameras, usePublishCamera } from "./Cameras";
 
 export function RoomView({ room }: { room: Room }) {
-  const { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
+  const { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, buzz, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
   const cameras = useCameras(room.slug, Boolean(viewer?.signedIn && !viewer.guest), camerasTick);
   usePublishCamera(room.slug, cameras.state.on, cameras.act, cameras.fail);
   const [person, setPerson] = useState<SheetTarget | null>(null);
@@ -26,6 +28,24 @@ export function RoomView({ room }: { room: Room }) {
   const [infoOpen, setInfoOpen] = useState<string | null>(null);
 
   const presence = usePresenceStatus(room.slug, Boolean(viewer?.signedIn && !viewer.guest));
+  // Zumbido recibido: la sala tiembla un instante y se avisa quién fue (sin temblor si se pidió reducir el movimiento).
+  const [shaking, setShaking] = useState(false);
+  const [buzzNote, setBuzzNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!buzz) return;
+    setShaking(true);
+    setBuzzNote(`${buzz.name} te envió un zumbido`);
+    const a = setTimeout(() => setShaking(false), 800);
+    const b = setTimeout(() => setBuzzNote(null), 4000);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
+  }, [buzz]);
+  const sendBuzz = viewer?.signedIn && !viewer.guest ? async (username: string): Promise<string | null> => {
+    const r = await postJson("/api/chat/buzz", { room: room.slug, username });
+    return r.ok ? null : r.error;
+  } : undefined;
   // Solo cuentas piden cámara, y no la propia (el servidor lo vuelve a validar).
   const askCamera = viewer?.signedIn && !viewer.guest ? (username: string) => void cameras.act({ action: "request", username }) : undefined;
 
@@ -38,10 +58,11 @@ export function RoomView({ room }: { room: Room }) {
   if (gone) return <p className="salas-section" role="status">Esta sala ya no está disponible.</p>;
 
   return (
-    <div className="salas-room" data-info={info}>
+    <div className="salas-room" data-info={info} data-buzz={shaking || undefined}>
       <div className="salas-chat">
         <header className="salas-head">
-          <div className="min-w-0">
+          <div className="salas-head-title min-w-0" style={{ ["--room" as string]: roomLook(room.slug).color, ["--room-icon" as string]: "2.2rem" }}>
+            <RoomIcon slug={room.slug} />
             <h1 className="display-wide truncate">{room.title}</h1>
           </div>
           <div className="salas-head-actions">
@@ -57,6 +78,7 @@ export function RoomView({ room }: { room: Room }) {
           </div>
         </header>
         <Stories slug={room.slug} />
+        {buzzNote && <p className="salas-buzz-note" role="status">{buzzNote}</p>}
         <CameraRequests cameras={cameras} />
         <FloatingCameras cameras={cameras} room={room.slug} />
         <Ticker rules={room.rules} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
@@ -114,7 +136,7 @@ export function RoomView({ room }: { room: Room }) {
             <ul className="salas-cards">
               {lobby?.rooms.map((r) => (
                 <li key={r.id} className="salas-card" aria-current={r.slug === room.slug ? "true" : undefined}>
-                  <span className="salas-card-badge mono" aria-hidden="true">{r.frequency ?? r.title.slice(0, 2).toUpperCase()}</span>
+                  <span className="salas-card-badge mono" style={{ color: roomLook(r.slug).color }} aria-hidden="true">{r.frequency ?? r.title.slice(0, 2).toUpperCase()}</span>
                   <div className="min-w-0 flex-1">
                     <h3 className="salas-card-title">{r.title}</h3>
                     {r.description && <p className="salas-card-desc">{r.description}</p>}
@@ -137,7 +159,7 @@ export function RoomView({ room }: { room: Room }) {
           )}
         </div>
       </aside>
-      {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onAskCamera={(username) => cameras.act({ action: "request", username })} onClose={() => setPerson(null)} />}
+      {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onAskCamera={(username) => cameras.act({ action: "request", username })} onBuzz={sendBuzz} onClose={() => setPerson(null)} />}
     </div>
   );
 }
