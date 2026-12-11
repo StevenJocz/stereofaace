@@ -174,3 +174,25 @@ export const messageReports = pgTable(
   },
   (t) => [uniqueIndex("message_reports_once_idx").on(t.messageId, t.reporterId), index("message_reports_status_idx").on(t.status, t.createdAt)],
 );
+
+/** Historias de una sala: imagen o texto que vence a las 24 horas. */
+export const roomStories = pgTable(
+  "room_stories",
+  {
+    id: pk(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Rango con el que se publicó. */
+    authorRole: text("author_role").notNull(),
+    storageKey: uuid("storage_key"),
+    mime: text("mime"),
+    text: text("text"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("room_stories_room_idx").on(t.conversationId, t.expiresAt)],
+);
