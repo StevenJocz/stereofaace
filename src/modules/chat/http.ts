@@ -55,7 +55,7 @@ const AUTH_REQUIRED = { error: "Regístrate gratis o entra a tu cuenta para part
 const authRequired = () => json(AUTH_REQUIRED, 401);
 
 /** Lo que el panel necesita saber de quien mira: si tiene cuenta y con qué apodo escribiría. */
-async function viewerOf(db: Db, user: SessionUser | null): Promise<{ signedIn: boolean; nickname: string | null; clientId: string | null }> {
+export async function viewerOf(db: Db, user: SessionUser | null): Promise<{ signedIn: boolean; nickname: string | null; clientId: string | null }> {
   if (!user) return { signedIn: false, nickname: null, clientId: null };
   try {
     const id = await chatIdentity(db, user);

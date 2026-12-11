@@ -5,8 +5,11 @@ import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { recordAudit } from "@/modules/users/audit";
 import { users } from "@/modules/users/schema";
+import { publish } from "./hub";
 import { assertMaySanction, assertModerator, chatPowers, userIdOfClient } from "./roles";
 import { chatMembers, chatMutes } from "./schema";
+
+const changed = (userId: string) => publish({ type: "me", clientId: `u${userId.replace(/-/g, "")}` });
 
 /* Expulsiones y nombramientos del chat. Borrar y silenciar viven en service.ts (los usa también el estudio). */
 
@@ -21,12 +24,14 @@ export async function banUser(db: Db, actor: Actor | null, userId: string): Prom
   const values = { bannedAt: new Date(), bannedBy: actor!.id };
   await db.insert(chatMembers).values({ userId, ...values }).onConflictDoUpdate({ target: chatMembers.userId, set: values });
   await recordAudit(db, { userId: actor!.id, action: "chat.ban", entity: "chat", entityId: userId });
+  changed(userId);
 }
 
 export async function unbanUser(db: Db, actor: Actor | null, userId: string): Promise<void> {
   await assertModerator(db, actor);
   await db.update(chatMembers).set({ bannedAt: null, bannedBy: null }).where(eq(chatMembers.userId, userId));
   await recordAudit(db, { userId: actor!.id, action: "chat.unban", entity: "chat", entityId: userId });
+  changed(userId);
 }
 
 export async function setChatRole(db: Db, actor: Actor | null, userId: string, role: "moderator" | "speaker" | null): Promise<void> {
@@ -34,6 +39,7 @@ export async function setChatRole(db: Db, actor: Actor | null, userId: string, r
   await assertAccount(db, userId);
   await db.insert(chatMembers).values({ userId, role }).onConflictDoUpdate({ target: chatMembers.userId, set: { role } });
   await recordAudit(db, { userId: actor.id, action: "chat.role", entity: "chat", entityId: userId, diff: { role } });
+  changed(userId);
 }
 
 export type Sanctioned = { userId: string; nickname: string; banned: boolean; mutedUntil: string | null };

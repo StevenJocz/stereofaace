@@ -1,0 +1,126 @@
+import { eq } from "drizzle-orm";
+import type { Db } from "@/lib/db";
+import type { SessionUser } from "@/modules/users/auth";
+import { subscribe, type HubEvent } from "./hub";
+import { viewerOf } from "./http";
+import { chatPowers } from "./roles";
+import { chatMembers, chatMutes } from "./schema";
+import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
+
+const PING_MS = 25_000;
+const MAX_PER_IP = 10;
+const MAX_TOTAL = 500;
+/** Tope de mensajes perdidos que se reenvían; con más, se empieza de nuevo por los últimos. */
+const MAX_REPLAY = 1000;
+
+const g = globalThis as unknown as { __sfChatConns?: { total: number; byIp: Map<string, number> } };
+const conns = (g.__sfChatConns ??= { total: 0, byIp: new Map<string, number>() });
+
+async function meOf(db: Db, user: SessionUser | null) {
+  const viewer = await viewerOf(db, user);
+  if (!user) return { viewer: { signedIn: false, nickname: null }, me: null, clientId: null };
+  const clientId = `u${user.id.replace(/-/g, "")}`;
+  const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, user.id));
+  const [mute] = await db.select({ until: chatMutes.until }).from(chatMutes).where(eq(chatMutes.clientId, clientId));
+  const blocked = member?.bannedAt ? ("banned" as const) : mute && mute.until.getTime() > Date.now() ? ("muted" as const) : null;
+  return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user)), blocked }, clientId };
+}
+
+async function replay(db: Db, after: number | undefined, clientId: string | undefined) {
+  const latest = async (reset: boolean) => ({ ...(await listMessages(db, { clientId })), reset });
+  if (after === undefined) return latest(false);
+  const found: PublicMessage[] = [];
+  // Se repiten unos pocos anteriores por si dos mensajes se guardaron en desorden; el navegador descarta duplicados.
+  let cursor = Math.max(after - 10, 0);
+  for (;;) {
+    const page = await listMessages(db, { after: cursor, clientId, limit: 100 });
+    found.push(...page.messages);
+    if (page.messages.length < 100) return { messages: found, last: page.last, hasMore: false, reset: false };
+    if (found.length >= MAX_REPLAY) return latest(true);
+    cursor = page.last;
+  }
+}
+
+/** Flujo SSE de la sala: un «hello» con el estado y luego los avisos en vivo. */
+export async function chatStream(db: Db, q: { after: number | undefined; user: SessionUser | null; ip: string; signal: AbortSignal }): Promise<Response> {
+  const mine = conns.byIp.get(q.ip) ?? 0;
+  if (mine >= MAX_PER_IP || conns.total >= MAX_TOTAL) return Response.json({ error: "Demasiadas conexiones al chat." }, { status: 429, headers: { "retry-after": "30" } });
+  conns.byIp.set(q.ip, mine + 1);
+  conns.total++;
+
+  const encoder = new TextEncoder();
+  let close = () => {};
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+      const write = (text: string) => {
+        if (closed) return;
+        controller.enqueue(encoder.encode(text));
+        // Un cliente que no lee acumularía memoria: se corta y volverá a conectar.
+        if ((controller.desiredSize ?? 0) < -2000) close();
+      };
+      const send = (event: string, data: unknown, id?: number) => write(`${id === undefined ? "" : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+      let clientId: string | null = null;
+      const handle = async (e: HubEvent) => {
+        if (e.type === "message") {
+          if ((await getChatConfig(db)).enabled) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
+        } else if (e.type === "delete") send("delete", { id: e.id });
+        else if (e.type === "state") send("state", { config: await getChatConfig(db), speakersOnly: await getSpeakersOnly(db) });
+        else if (e.clientId === clientId) {
+          const state = await meOf(db, q.user);
+          send("me", { viewer: state.viewer, me: state.me });
+        }
+      };
+
+      const hello = async () => {
+        const state = await meOf(db, q.user);
+        clientId = state.clientId;
+        const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db), listRemoved(db)]);
+        const history = config.enabled ? await replay(db, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
+        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me });
+      };
+
+      // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
+      let queue: Promise<void> = Promise.resolve();
+      const enqueue = (work: () => Promise<void>) => {
+        queue = queue.then(work).catch((error) => {
+          console.error("[chat] flujo", error);
+          close();
+        });
+      };
+
+      const timers: { ping?: ReturnType<typeof setInterval> } = {};
+      let unsubscribe = () => {};
+      close = () => {
+        if (closed) return;
+        closed = true;
+        unsubscribe();
+        clearInterval(timers.ping);
+        const left = (conns.byIp.get(q.ip) ?? 1) - 1;
+        if (left > 0) conns.byIp.set(q.ip, left);
+        else conns.byIp.delete(q.ip);
+        conns.total--;
+        try {
+          controller.close();
+        } catch {
+          /* ya estaba cerrado */
+        }
+      };
+
+      if (q.signal.aborted) return close();
+      q.signal.addEventListener("abort", () => close());
+      // Suscribirse ANTES de leer la base: así no se pierde nada de lo que ocurra entre medias.
+      unsubscribe = subscribe((e) => enqueue(() => handle(e)));
+      enqueue(hello);
+      timers.ping = setInterval(() => write(": ping\n\n"), PING_MS);
+    },
+    cancel() {
+      close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
+  });
+}

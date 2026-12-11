@@ -1,0 +1,34 @@
+import type { PublicMessage } from "./service";
+
+/**
+ * Avisos del chat entre quien escribe y las conexiones abiertas. Vive en la memoria del proceso: sirve con un solo
+ * contenedor web (con varios habría que pasar a LISTEN/NOTIFY de PostgreSQL).
+ */
+export type HubEvent =
+  | { type: "message"; message: PublicMessage; clientId: string }
+  | { type: "delete"; id: number }
+  | { type: "state" }
+  | { type: "me"; clientId: string };
+
+type Listener = (e: HubEvent) => void;
+
+// En globalThis para que todas las rutas compartan el mismo conjunto aunque Next las empaquete por separado.
+const g = globalThis as unknown as { __sfChatHub?: Set<Listener> };
+const listeners = (g.__sfChatHub ??= new Set<Listener>());
+
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function publish(e: HubEvent): void {
+  for (const fn of listeners) {
+    try {
+      fn(e);
+    } catch (error) {
+      console.error("[chat] aviso", error);
+    }
+  }
+}
+
+export const subscriberCount = () => listeners.size;
