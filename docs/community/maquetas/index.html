@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StereoFace Salas — maquetas etapa 2</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,wght@1,400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#07080a;--fg:#f2f2ee;--panel:#0e1013;--panel2:#14171b;--line:rgba(242,242,238,.13);--muted:#9a9b95;--acid:#c6ff00;--violet:#9b6bff;--amber:#ffb020;--cyan:#38d6ff;
+--mono:"JetBrains Mono",ui-monospace,monospace;--sans:Archivo,system-ui,sans-serif;--serif:Newsreader,Georgia,serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:var(--fg);font:15px/1.5 var(--sans)}
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acid);outline-offset:2px}
+.mono{font-family:var(--mono);font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.muted{color:var(--muted)}.acid{color:var(--acid)}
+.wide{font-stretch:125%;font-weight:900;text-transform:uppercase;line-height:.95}
+.switch{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;padding:10px}
+.switch button{border:1px solid var(--line);border-radius:99px;padding:5px 14px}
+.switch button[aria-pressed=true]{background:var(--acid);color:#07080a;border-color:var(--acid)}
+.frame{background:var(--bg);margin:0 auto;border:1px solid var(--line);border-radius:14px;overflow:hidden;max-width:1180px;height:720px;display:grid;grid-template-rows:1fr auto;position:relative;container-type:inline-size}
+.frame.phone{max-width:390px;height:760px;border-radius:34px;border-width:6px}
+.app{display:grid;grid-template-columns:72px 230px 1fr;min-height:0}
+.rail{border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0}
+.logo{width:36px;height:36px;border-radius:50%;background:var(--acid);color:#07080a;display:grid;place-items:center;font-weight:900;margin-bottom:10px}
+.nav{width:58px;padding:8px 0;border-radius:10px;display:grid;justify-items:center;gap:2px;color:var(--muted);font-size:10px;font-family:var(--mono)}
+.nav b{font-size:17px;font-weight:400}
+.nav[aria-current=true]{color:var(--acid);background:var(--panel2)}
+.nav.soon{opacity:.45;cursor:default}
+.list{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px 10px}
+.list h3{margin:8px 6px}
+.freq{display:grid;grid-template-columns:46px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 6px;border-radius:10px}
+.freq[aria-current=true]{background:var(--panel2);box-shadow:inset 3px 0 0 var(--acid)}
+.freq i{font:600 12px var(--mono);color:var(--acid);font-style:normal}
+main{overflow:auto;min-width:0;display:flex;flex-direction:column}
+.hero{padding:28px;border-bottom:1px solid var(--line)}
+.hero h1{font-size:clamp(34px,6cqw,68px)}
+.hero p{font:italic 19px var(--serif);color:var(--muted);margin-top:8px}
+.onair{display:flex;gap:14px;align-items:center;margin-top:18px;border:1px solid var(--acid);border-radius:12px;padding:12px}
+.art{width:52px;height:52px;border-radius:8px;flex:none;background:repeating-radial-gradient(circle,#0e1013 0 4px,#23262c 4px 5px)}
+.btn{border:1px solid var(--line);border-radius:99px;padding:6px 14px;white-space:nowrap}
+.btn.primary{background:var(--acid);color:#07080a;border-color:var(--acid);font-weight:700}
+.sec{padding:20px 28px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:10px}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;text-align:left;background:var(--panel)}
+.card:hover{border-color:var(--acid)}
+.card .wide{font-size:22px;display:block;margin:6px 0}
+.wave{display:flex;gap:2px;align-items:flex-end;height:26px;margin-top:10px}
+.wave s{width:3px;background:var(--acid);text-decoration:none;border-radius:2px}
+.people{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.av{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:13px;background:var(--panel2);border:1px solid var(--line);position:relative;flex:none}
+.av.on::after{content:"";position:absolute;right:-3px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:var(--acid);border:2px solid var(--bg)}
+.room{display:grid;grid-template-columns:1fr 220px;flex:1;min-height:0}
+.chat{display:flex;flex-direction:column;min-height:0;min-width:0}
+.head{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+.head .wide{font-size:24px}
+.pin{padding:9px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.msgs{flex:1;overflow:auto;padding:6px 20px}
+.msg{display:grid;grid-template-columns:36px 1fr auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.msg .name{font-weight:700}
+.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px;margin:0 4px;font:10px var(--mono);text-transform:uppercase;color:var(--muted)}
+.r-a{--r:var(--acid)}.r-j{--r:var(--amber)}.r-m{--r:var(--violet)}.r-s{--r:var(--cyan)}
+.tag[class*="r-"]{color:var(--r);border-color:var(--r)}
+.av[class*="r-"]{color:var(--r);border:2px solid var(--r);background:color-mix(in srgb,var(--r) 18%,var(--panel2))}
+.rn[class*="r-"]{color:var(--r)}
+.announce{border-left:3px solid var(--acid);padding-left:12px}
+.compose{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
+.compose input{flex:1;min-width:0;background:var(--panel2);border-radius:99px;padding:9px 16px}
+.side{border-left:1px solid var(--line);padding:16px;overflow:auto}
+.side p{margin:6px 0 16px;font-size:13px}
+.person{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:5px 0;font-size:13px}
+.radio{display:flex;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--acid);background:var(--panel)}
+.radio .art{width:38px;height:38px}
+.radio .play{width:36px;height:36px;border-radius:50%;background:var(--acid);color:#07080a;margin-left:auto;flex:none}
+.sheet{position:absolute;right:16px;bottom:76px;width:300px;max-width:calc(100% - 32px);background:var(--panel2);border:1px solid var(--line);border-radius:16px;overflow:hidden;z-index:5}
+.cover{height:76px;background:repeating-linear-gradient(115deg,var(--violet) 0 2px,transparent 2px 12px),#14171b}
+.sheet .in{padding:14px}
+.sheet .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.form{padding:28px;max-width:560px;display:grid;gap:12px}
+.form input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel)}
+.bottom{display:none;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line)}
+@container (max-width:900px){.side{display:none}.room{grid-template-columns:1fr}}
+@container (max-width:600px){
+.app{grid-template-columns:1fr;grid-template-rows:1fr auto}
+.rail,.list{display:none}
+.bottom{display:grid;justify-items:center;padding:4px 0}
+.hero,.sec,.form{padding:16px}
+.head,.pin,.msgs,.compose{padding-left:12px;padding-right:12px}
+.head .btn{display:none}
+.onair{flex-wrap:wrap}
+.sheet{right:0;bottom:0;width:100%;max-width:100%;border-radius:20px 20px 0 0}
+}
+@media (prefers-reduced-motion:no-preference){.wave s{animation:w 1.4s ease-in-out infinite alternate}@keyframes w{to{transform:scaleY(.45)}}}
+</style>
+</head>
+<body>
+<div class="switch">
+  <span class="mono muted">Maquetas · datos de ejemplo</span>
+  <button data-view="lobby">Lobby</button>
+  <button data-view="room">Sala</button>
+  <button data-view="admin">Crear sala</button>
+  <button id="device" aria-pressed="false">Ver en móvil</button>
+</div>
+<div class="frame" id="frame">
+  <div class="app">
+    <nav class="rail" aria-label="Community"></nav>
+    <aside class="list"></aside>
+    <main id="main"></main>
+    <nav class="bottom" aria-label="Community"></nav>
+  </div>
+  <div class="radio">
+    <div class="art"></div>
+    <div><div class="mono acid">● En vivo · StereoFace Radio</div><div>Título de la canción — Artista</div></div>
+    <button class="play" aria-label="Reproducir">▶</button>
+  </div>
+  <div id="sheet"></div>
+</div>
+<script>
+const rooms=[
+ {id:"general",f:"88.1",n:"General",d:"El punto de encuentro de la comunidad.",on:12,rules:"Respeto primero. Sin spam."},
+ {id:"electronica",f:"94.5",n:"Electrónica",d:"Techno, house, progressive y lo que venga.",on:7,rules:"Comparte, no promociones sin permiso."},
+ {id:"indie",f:"101.3",n:"Indie",d:"Alternativo, experimental y escena local.",on:4,rules:"Recomienda con una razón."}];
+const people={SF:["Equipo StereoFace","Admin","r-a"],VR:["Vale R.","Jefe","r-j"],LG:["Laura G.","Mod","r-m"],DJ:["DJ Nova","Altavoz","r-s"],AN:["Andrés","",""],CM:["Camilo","",""]};
+let view="lobby",room=rooms[0];
+const $=s=>document.querySelector(s);
+const wave=n=>'<div class="wave" aria-hidden="true">'+Array.from({length:22},(_,i)=>`<s style="height:${4+((i*7+n*3)%20)}px;animation-delay:${i*60}ms"></s>`).join("")+"</div>";
+const av=(k,on=true)=>`<span class="av ${on?"on":""} ${people[k][2]}">${k}</span>`;
+const tag=k=>people[k][1]?`<span class="tag ${people[k][2]}">${people[k][1]}</span>`:"";
+const msg=(k,time,body,cls="")=>`<article class="msg"><button data-person="${k}" aria-label="Ver perfil de ${people[k][0]}">${av(k)}</button><div class="${cls}">${cls?'<div class="mono acid">Anuncio</div>':""}<span class="name rn ${people[k][2]}">${people[k][0]}</span>${tag(k)} <span class="mono muted">${time}</span><div>${body}</div></div><button class="muted" data-menu="${k}" aria-label="Opciones del mensaje">⋯</button></article>`;
+const screens={
+ lobby:()=>`<header class="hero"><div class="mono acid">Salas · en directo</div><h1 class="wide">Sintoniza<br>tu gente</h1><p>Elige una frecuencia y entra a la conversación.</p>
+  <div class="onair"><div class="art"></div><div style="flex:1"><div class="mono acid">Suena ahora</div><b>Título de la canción</b><div class="muted">Artista</div></div><button class="btn primary" data-room="general">Comentarlo en General</button></div></header>
+  <section class="sec"><div class="mono muted">Frecuencias</div><div class="cards">${rooms.map((r,i)=>`<button class="card" data-room="${r.id}"><span class="mono acid">${r.f} · ${r.on} en línea</span><span class="wide">${r.n}</span><span class="muted">${r.d}</span>${wave(i)}</button>`).join("")}</div></section>
+  <section class="sec"><div class="mono muted">Personas que sigues, en línea</div><div class="people">${["LG","AN","DJ"].map(k=>`<button data-person="${k}" class="btn" style="display:flex;gap:8px;align-items:center">${av(k)} ${people[k][0]}</button>`).join("")}</div></section>`,
+ room:()=>`<div class="room"><div class="chat"><div class="head"><div><div class="mono acid">${room.f} · ${room.on} en línea</div><div class="wide">${room.n}</div></div><button class="btn">Invitar</button></div>
+  <div class="pin"><span class="mono acid">Fijado</span> ${room.rules}</div>
+  <div class="msgs">${msg("SF","20:00","Esta noche hay sesión en vivo a las 8.","announce")}${msg("VR","20:01","Bienvenidos a la sala.")}${msg("LG","20:02","¿Alguien más va el sábado?")}${msg("AN","20:03","Yo voy. Esa línea de bajo del último tema 🔥")}${msg("CM","20:05","Primera vez por acá, hola 👋")}</div>
+  <form class="compose" onsubmit="return false"><button type="button" class="btn" aria-label="Emojis">☺</button><input aria-label="Mensaje" placeholder="Escribe en ${room.n}…"><button class="btn primary">Enviar</button></form></div>
+  <aside class="side"><div class="mono muted">Sobre la sala</div><p>${room.d}</p><div class="mono muted">En línea</div>${Object.keys(people).map(k=>`<button class="person" data-person="${k}">${av(k)}<span><span class="rn ${people[k][2]}">${people[k][0]}</span> ${tag(k)}</span></button>`).join("")}</aside></div>`,
+ admin:()=>`<div class="form"><div class="mono acid">Solo administradores</div><h1 class="wide" style="font-size:34px">Nueva sala</h1>
+  <label>Nombre<input value="Colombia Underground"></label><label>Frecuencia<input value="107.7"></label><label>Descripción<input placeholder="De qué se habla aquí"></label><label>Reglas<input placeholder="Se muestran fijadas en la sala"></label><label>Jefes de la sala (máximo 3)<input placeholder="@usuario, @usuario"></label>
+  <label><input type="checkbox" checked style="width:auto"> Visible para visitantes sin cuenta</label><div><button class="btn primary" type="button">Crear sala</button></div></div>`};
+function profile(k){const p=people[k];$("#sheet").innerHTML=`<div class="sheet" role="dialog" aria-label="Perfil de ${p[0]}"><div class="cover"></div><div class="in">${av(k)}<div class="wide" style="font-size:20px;margin-top:8px">${p[0]}</div><div class="mono muted">Perfil de Spaces</div><div style="margin-top:8px">Géneros: Techno · Indie</div><div class="row"><button class="btn primary">Seguir</button><button class="btn">Ver Space</button><button class="btn muted" disabled>Mensaje · etapa 3</button><button class="btn" data-close>Cerrar</button></div></div></div>`}
+function menu(k){$("#sheet").innerHTML=`<div class="sheet" role="dialog" aria-label="Opciones"><div class="in"><div class="mono muted">Mensaje de ${people[k][0]}</div><div class="row"><button class="btn">Reportar</button><button class="btn">Bloquear</button><button class="btn">Borrar (moderación)</button><button class="btn" data-close>Cerrar</button></div></div></div>`}
+function render(){
+ $("#main").innerHTML=screens[view]();$("#sheet").innerHTML="";
+ const items=[["lobby","⌂","Inicio"],["room","≋","Salas"]];
+ const soon='<button class="nav soon" aria-disabled="true" title="Etapa 3"><b>✉</b>Privados</button><button class="nav soon" aria-disabled="true" title="Etapa 4"><b>◎</b>Grupos</button>';
+ const nav=items.map(([v,i,l])=>`<button class="nav" data-view="${v}" aria-current="${view===v}"><b>${i}</b>${l}</button>`).join("")+soon;
+ $(".rail").innerHTML='<div class="logo">SF</div>'+nav;$(".bottom").innerHTML=nav;
+ $(".list").innerHTML='<h3 class="mono muted">Frecuencias</h3>'+rooms.map(r=>`<button class="freq" data-room="${r.id}" aria-current="${view==="room"&&room===r}"><i>${r.f}</i><span>${r.n}</span><span class="mono muted">${r.on}</span></button>`).join("");
+ document.querySelectorAll(".switch [data-view]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view));
+}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.view){view=d.view;render()}else if(d.room){room=rooms.find(r=>r.id===d.room);view="room";render()}
+ else if(d.person)profile(d.person);else if(d.menu)menu(d.menu);else if("close"in d)$("#sheet").innerHTML="";
+ else if(b.id==="device"){const on=$("#frame").classList.toggle("phone");b.setAttribute("aria-pressed",on)}});
+render();
+</script>
+</body>
+</html>

@@ -21,6 +21,7 @@ export type Resource =
   | "station"
   | "studio"
   | "space"
+  | "room"
   | "audit"
   | "dashboard";
 
@@ -46,6 +47,7 @@ const ALL_RESOURCES: Resource[] = [
   "station",
   "studio",
   "space",
+  "room",
 ];
 const ALL_ACTIONS: Action[] = ["read", "create", "update", "delete", "publish", "review", "manage", "verify"];
 
