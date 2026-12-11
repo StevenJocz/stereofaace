@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
@@ -11,6 +11,7 @@ import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { GENERAL_ID } from "./conversations";
+import { publish } from "./hub";
 import { chatMembers, chatMutes, conversations, messages, songRequests } from "./schema";
 
 const KEY = "chat";
@@ -71,6 +72,7 @@ export async function saveChatConfig(db: Db, actor: Actor | null, cfg: ChatConfi
     .insert(siteSettings)
     .values({ key: KEY, value, updatedBy: actor.id })
     .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedBy: actor.id } });
+  publish({ type: "state" });
 }
 
 /** Poderes de la cuenta que escribe (leídos en el servidor), o nulo si no es una cuenta. */
@@ -91,6 +93,7 @@ export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolea
   await assertModerator(db, actor);
   await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, GENERAL_ID));
   await recordAudit(db, { userId: actor!.id, action: "chat.speakers_only", entity: "chat", entityId: GENERAL_ID, diff: { value } });
+  publish({ type: "state" });
 }
 
 async function assertNotMuted(db: Db, clientId: string, now: Date) {
@@ -145,6 +148,7 @@ export async function postMessage(
     .insert(messages)
     .values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
     .returning();
+  publish({ type: "message", message: toPublic(row, false), clientId: row.clientId });
   return toPublic(row, true);
 }
 
@@ -200,7 +204,8 @@ export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): 
 
 export async function deleteMessage(db: Db, actor: Actor | null, seq: number): Promise<void> {
   await assertModerator(db, actor);
-  await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
+  const gone = await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq))).returning({ seq: messages.seq });
+  if (gone.length) publish({ type: "delete", id: seq });
   await recordAudit(db, { userId: actor!.id, action: "chat.delete", entity: "chat", entityId: String(seq) });
 }
 
@@ -211,6 +216,7 @@ export async function muteClient(db: Db, actor: Actor | null, clientId: string, 
   if (minutes <= 0) {
     await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
     await recordAudit(db, { userId: actor!.id, action: "chat.unmute", entity: "chat", entityId: clientId });
+    publish({ type: "me", clientId });
     return;
   }
   await assertMaySanction(db, actor, userIdOfClient(clientId));
@@ -220,6 +226,7 @@ export async function muteClient(db: Db, actor: Actor | null, clientId: string, 
     .values({ clientId, until, createdBy: actor!.id })
     .onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor!.id } });
   await recordAudit(db, { userId: actor!.id, action: "chat.mute", entity: "chat", entityId: clientId, diff: { minutes } });
+  publish({ type: "me", clientId });
 }
 
 /* ───────────── Pedidos de canciones ───────────── */
@@ -250,7 +257,8 @@ export async function createRequest(
   // Tarjeta en el chat: «Fulano pidió Título — Artista» (solo si el chat está abierto y esa persona puede escribir ahora).
   const account = await accountOf(db, userIdOfClient(input.clientId));
   if (cfg.enabled && (account?.powers.canSpeakRestricted || !(await getSpeakersOnly(db)))) {
-    await db.insert(messages).values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now });
+    const [card] = await db.insert(messages).values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now }).returning();
+    publish({ type: "message", message: toPublic(card, false), clientId: card.clientId });
   }
   return { id: row.id, duplicate: false };
 }
@@ -288,4 +296,10 @@ export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: st
   const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId }).from(messages).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
   if (!m) throw new DomainError("not_found", "Ese mensaje ya no existe.");
   return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId) };
+}
+
+/** Los últimos borrados de la sala: quien reconecta los quita de su pantalla. */
+export async function listRemoved(db: Db): Promise<number[]> {
+  const rows = await db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.conversationId, GENERAL_ID), isNotNull(messages.deletedAt))).orderBy(desc(messages.deletedAt)).limit(200);
+  return rows.map((r) => r.seq);
 }
