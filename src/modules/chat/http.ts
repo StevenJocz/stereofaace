@@ -10,6 +10,7 @@ import type { SessionUser } from "@/modules/users/auth";
 import { flagUserGif, listSharedGifs, listUserGifs, removeUserGif, uploadUserGif } from "./user-gifs";
 import {
   createRequest,
+  assertNotMuted,
   chatIdentity,
   deleteMessage,
   getChatConfig,
@@ -184,6 +185,7 @@ export function userGifsHandler(db: Db, user: SessionUser | null, request: Reque
       await removeUserGif(db, user.id, root, id);
       return json({ ok: true });
     }
+    await assertNotMuted(db, clientOf(user.id), new Date());
     const declared = Number(request.headers.get("content-length") ?? "NaN");
     if (!Number.isFinite(declared)) return json({ error: "Falta el tamaño del contenido." }, 411);
     if (declared > 2.5 * 1024 * 1024) return json({ error: "El GIF supera el máximo de 2 MB." }, 413);
