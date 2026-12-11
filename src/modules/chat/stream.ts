@@ -3,6 +3,8 @@ import type { Db } from "@/lib/db";
 import type { SessionUser } from "@/modules/users/auth";
 import { subscribe, type HubEvent } from "./hub";
 import { viewerOf } from "./http";
+import { getRoom, openRoom } from "./rooms";
+import { DomainError } from "@/lib/errors";
 import { chatPowers } from "./roles";
 import { chatMembers, chatMutes } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
@@ -26,14 +28,14 @@ async function meOf(db: Db, user: SessionUser | null) {
   return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user)), blocked }, clientId };
 }
 
-async function replay(db: Db, after: number | undefined, clientId: string | undefined) {
-  const latest = async (reset: boolean) => ({ ...(await listMessages(db, { clientId })), reset });
+async function replay(db: Db, roomId: string, after: number | undefined, clientId: string | undefined) {
+  const latest = async (reset: boolean) => ({ ...(await listMessages(db, { roomId, clientId })), reset });
   if (after === undefined) return latest(false);
   const found: PublicMessage[] = [];
   // Se repiten unos pocos anteriores por si dos mensajes se guardaron en desorden; el navegador descarta duplicados.
   let cursor = Math.max(after - 10, 0);
   for (;;) {
-    const page = await listMessages(db, { after: cursor, clientId, limit: 100 });
+    const page = await listMessages(db, { roomId, after: cursor, clientId, limit: 100 });
     found.push(...page.messages);
     if (page.messages.length < 100) return { messages: found, last: page.last, hasMore: false, reset: false };
     if (found.length >= MAX_REPLAY) return latest(true);
@@ -41,8 +43,15 @@ async function replay(db: Db, after: number | undefined, clientId: string | unde
   }
 }
 
-/** Flujo SSE de la sala: un «hello» con el estado y luego los avisos en vivo. */
-export async function chatStream(db: Db, q: { after: number | undefined; user: SessionUser | null; ip: string; signal: AbortSignal }): Promise<Response> {
+/** Flujo SSE de una sala: un «hello» con el estado y luego los avisos en vivo. */
+export async function chatStream(db: Db, q: { after: number | undefined; user: SessionUser | null; ip: string; signal: AbortSignal; room?: string | null }): Promise<Response> {
+  let roomId: string;
+  try {
+    roomId = (await getRoom(db, q.room || "general", { signedIn: q.user !== null })).id;
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    return Response.json({ error: error.message, code: error.code }, { status: error.code === "auth_required" ? 401 : 404 });
+  }
   const mine = conns.byIp.get(q.ip) ?? 0;
   if (mine >= MAX_PER_IP || conns.total >= MAX_TOTAL) return Response.json({ error: "Demasiadas conexiones al chat." }, { status: 429, headers: { "retry-after": "30" } });
   conns.byIp.set(q.ip, mine + 1);
@@ -65,14 +74,19 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       // Se recuerda aquí para no consultar la base en cada mensaje por cada persona conectada.
       let enabled = false;
       const handle = async (e: HubEvent) => {
+        if (e.type !== "me" && e.roomId !== undefined && e.roomId !== roomId) return;
         if (e.type === "message") {
           if (enabled) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
         } else if (e.type === "delete") send("delete", { id: e.id });
         else if (e.type === "state") {
+          if (!(await openRoom(db, roomId, { signedIn: q.user !== null }))) {
+            send("gone", {});
+            return close();
+          }
           const config = await getChatConfig(db);
           const reopened = config.enabled && !enabled;
           enabled = config.enabled;
-          send("state", { config, speakersOnly: await getSpeakersOnly(db) });
+          send("state", { config, speakersOnly: await getSpeakersOnly(db, roomId) });
           // Al encenderse el chat, quien ya estaba esperando recibe el historial.
           if (reopened) await hello();
         } else if (e.clientId === clientId) {
@@ -84,9 +98,9 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       async function hello() {
         const state = await meOf(db, q.user);
         clientId = state.clientId;
-        const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db), listRemoved(db)]);
+        const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;
-        const history = config.enabled ? await replay(db, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
+        const history = config.enabled ? await replay(db, roomId, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
         send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
       }
 

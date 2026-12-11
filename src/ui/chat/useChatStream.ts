@@ -9,13 +9,14 @@ type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; remo
 const RETRY_MS = 15_000;
 
 /** Conexión en vivo con la sala; solo existe mientras el panel está abierto. */
-export function useChatStream(open: boolean) {
+export function useChatStream(open: boolean, room = "general") {
   const [config, setConfig] = useState<ChatConfig | null>(null);
   const [speakersOnly, setSpeakersOnly] = useState(false);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [gone, setGone] = useState(false);
   const lastRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -29,7 +30,7 @@ export function useChatStream(open: boolean) {
     const connect = () => {
       if (!alive) return;
       const after = lastRef.current;
-      source = new EventSource(after === undefined ? "/api/chat/stream" : `/api/chat/stream?after=${after}`);
+      source = new EventSource(`/api/chat/stream?room=${encodeURIComponent(room)}${after === undefined ? "" : `&after=${after}`}`);
       const on = <T,>(name: string, fn: (data: T) => void) => source!.addEventListener(name, (e) => fn(JSON.parse((e as MessageEvent<string>).data) as T));
       on<Hello>("hello", (d) => {
         const first = lastRef.current === undefined || d.reset;
@@ -54,6 +55,12 @@ export function useChatStream(open: boolean) {
         setViewer(d.viewer);
         setMe(d.me);
       });
+      // La sala se archivó o dejó de ser pública: no hay que volver a conectar.
+      on("gone", () => {
+        alive = false;
+        source?.close();
+        setGone(true);
+      });
       // El navegador reintenta solo los cortes de red; si el servidor rechaza la conexión, hay que volver a abrirla.
       source.onerror = () => {
         if (source?.readyState === EventSource.CLOSED) retry = setTimeout(connect, RETRY_MS);
@@ -65,19 +72,19 @@ export function useChatStream(open: boolean) {
       clearTimeout(retry);
       source?.close();
     };
-  }, [open]);
+  }, [open, room]);
 
   const loadOlder = useCallback(async () => {
     const first = messages[0]?.id;
     if (first === undefined) return;
-    const r = await fetch(`/api/chat/messages?before=${first}`, { cache: "no-store" }).catch(() => null);
+    const r = await fetch(`/api/chat/messages?room=${encodeURIComponent(room)}&before=${first}`, { cache: "no-store" }).catch(() => null);
     if (!r?.ok) return;
     const d = (await r.json()) as MessagesResponse;
     setHasMore(d.hasMore);
     setMessages((cur) => mergeMessages(cur, d.messages, Number.MAX_SAFE_INTEGER));
-  }, [messages]);
+  }, [messages, room]);
 
   const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
 
-  return { config, speakersOnly, viewer, me, messages, hasMore, loadOlder, addLocal };
+  return { config, speakersOnly, viewer, me, messages, hasMore, gone, loadOlder, addLocal };
 }

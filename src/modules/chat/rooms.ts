@@ -61,6 +61,12 @@ export async function getRoom(db: Db, slug: string, q: { signedIn: boolean }): P
   return toRoom(c);
 }
 
+/** La sala abierta para quien mira, o nulo si ya no puede verla (archivada o dejó de ser pública). */
+export async function openRoom(db: Db, id: string, q: { signedIn: boolean }): Promise<Room | null> {
+  const [c] = await db.select().from(conversations).where(eq(conversations.id, id));
+  return c && c.kind === "room" && !c.archivedAt && (c.publicRead || q.signedIn) ? toRoom(c) : null;
+}
+
 async function assertSlugFree(db: Db, slug: string, ownId?: string) {
   const [other] = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.slug, slug));
   if (other && other.id !== ownId) throw new DomainError("room_exists", "Ya hay una sala con esa dirección.");
@@ -94,7 +100,7 @@ export async function updateRoom(db: Db, actor: Actor | null, id: string, raw: u
   await assertSlugFree(db, slug, id);
   await db.update(conversations).set({ ...v, slug, description: v.description || null, rules: v.rules || null }).where(eq(conversations.id, id));
   await recordAudit(db, { userId: actor.id, action: "room.update", entity: "room", entityId: id, diff: v });
-  publish({ type: "state" });
+  publish({ type: "state", roomId: id });
 }
 
 export async function setRoomArchived(db: Db, actor: Actor | null, id: string, archived: boolean): Promise<void> {
@@ -103,5 +109,5 @@ export async function setRoomArchived(db: Db, actor: Actor | null, id: string, a
   if (id === GENERAL_ID) throw new DomainError("room_protected", "La sala General no se puede archivar.");
   await db.update(conversations).set({ archivedAt: archived ? new Date() : null }).where(eq(conversations.id, id));
   await recordAudit(db, { userId: actor.id, action: archived ? "room.archive" : "room.restore", entity: "room", entityId: id });
-  publish({ type: "state" });
+  publish({ type: "state", roomId: id });
 }
