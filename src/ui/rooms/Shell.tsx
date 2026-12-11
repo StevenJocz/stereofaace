@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Lobby } from "@/modules/chat/lobby";
+import { ReportsSheet, useReports } from "./Reports";
 import { Sheet } from "./Sheet";
 import "./rooms.css";
 
@@ -15,6 +16,8 @@ export const useLobby = () => useContext(LobbyContext);
 export function Shell({ children }: { children: React.ReactNode }) {
   const [lobby, setLobby] = useState<Lobby | null>(null);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
+  const reports = useReports();
   const path = usePathname();
 
   useEffect(() => {
@@ -48,6 +51,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
           Bloqueados
         </button>
       )}
+      {reports.list && (
+        <button type="button" className="salas-nav" onClick={() => setReportsOpen(true)}>
+          <span aria-hidden="true">⚑</span>
+          Reportes{reports.list.length > 0 && ` (${reports.list.length})`}
+        </button>
+      )}
     </>
   );
 
@@ -57,25 +66,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <nav className="salas-rail" aria-label="Salas">
           {nav}
         </nav>
-        <nav className="salas-list" aria-label="Lista de salas">
-          <p className="mono muted">Salas</p>
-          <ul>
-            {lobby?.rooms.map((r) => (
-              <li key={r.id}>
-                <Link href={`/salas/${r.slug}`} aria-current={path === `/salas/${r.slug}` ? "page" : undefined}>
-                  <span className="salas-freq">{r.frequency}</span>
-                  <span className="truncate">{r.title}</span>
-                  {r.online > 0 && <span className="mono muted" aria-label={`${r.online} en línea`}>{r.online}</span>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
         <div className="salas-main">{children}</div>
         <nav className="salas-bottom" aria-label="Salas">
           {nav}
         </nav>
       </div>
+      {reportsOpen && reports.list && <ReportsSheet list={reports.list} reload={reports.reload} onClose={() => setReportsOpen(false)} />}
       {blockedOpen && <Blocked onClose={() => setBlockedOpen(false)} />}
     </LobbyContext.Provider>
   );
