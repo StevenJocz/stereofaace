@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import type { SessionUser } from "@/modules/users/auth";
 import { subscribe, type HubEvent } from "./hub";
@@ -6,7 +6,7 @@ import { viewerOf } from "./http";
 import { getRoom, openRoom } from "./rooms";
 import { DomainError } from "@/lib/errors";
 import { chatPowers } from "./roles";
-import { chatMembers, chatMutes } from "./schema";
+import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
 
 const PING_MS = 25_000;
@@ -18,14 +18,16 @@ const MAX_REPLAY = 1000;
 const g = globalThis as unknown as { __sfChatConns?: { total: number; byIp: Map<string, number> } };
 const conns = (g.__sfChatConns ??= { total: 0, byIp: new Map<string, number>() });
 
-async function meOf(db: Db, user: SessionUser | null) {
+async function meOf(db: Db, user: SessionUser | null, roomId: string) {
   const viewer = await viewerOf(db, user);
   if (!user) return { viewer: { signedIn: false, nickname: null }, me: null, clientId: null };
   const clientId = `u${user.id.replace(/-/g, "")}`;
   const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, user.id));
   const [mute] = await db.select({ until: chatMutes.until }).from(chatMutes).where(eq(chatMutes.clientId, clientId));
-  const blocked = member?.bannedAt ? ("banned" as const) : mute && mute.until.getTime() > Date.now() ? ("muted" as const) : null;
-  return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user)), blocked }, clientId };
+  const [local] = await db.select({ bannedAt: roomMembers.bannedAt, mutedUntil: roomMembers.mutedUntil }).from(roomMembers).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, user.id)));
+  const muted = [mute?.until, local?.mutedUntil].some((until) => until && until.getTime() > Date.now());
+  const blocked = member?.bannedAt || local?.bannedAt ? ("banned" as const) : muted ? ("muted" as const) : null;
+  return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user, roomId)), blocked }, clientId };
 }
 
 async function replay(db: Db, roomId: string, after: number | undefined, clientId: string | undefined) {
@@ -90,13 +92,13 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
           // Al encenderse el chat, quien ya estaba esperando recibe el historial.
           if (reopened) await hello();
         } else if (e.clientId === clientId) {
-          const state = await meOf(db, q.user);
+          const state = await meOf(db, q.user, roomId);
           send("me", { viewer: state.viewer, me: state.me });
         }
       };
 
       async function hello() {
-        const state = await meOf(db, q.user);
+        const state = await meOf(db, q.user, roomId);
         clientId = state.clientId;
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DbHandle } from "@/lib/db";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
-import { chatMembers, users } from "@/db/schema";
+import { chatMembers, roomMembers, users } from "@/db/schema";
 import { createRequest, getSpeakersOnly, listMessages, postMessage, saveChatConfig, setSpeakersOnly } from "@/modules/chat/service";
 import { makeDb } from "./helpers";
 
@@ -20,7 +20,7 @@ beforeAll(async () => {
   moderador = await mk("oyente", "mod");
   altavoz = await mk("oyente", "alt");
   oyente = await mk("oyente", "oye");
-  await h.db.insert(chatMembers).values([{ userId: moderador.id, role: "moderator" }, { userId: altavoz.id, role: "speaker" }]);
+  await h.db.insert(roomMembers).values([{ conversationId: "00000000-0000-4000-8000-000000000001", userId: moderador.id, role: "moderator" }, { conversationId: "00000000-0000-4000-8000-000000000001", userId: altavoz.id, role: "speaker" }]);
   await saveChatConfig(h.db, locutor, { enabled: true, requestsEnabled: true });
 });
 afterAll(() => h.close());

@@ -4,7 +4,7 @@ import type { Actor } from "@/lib/rbac";
 import { users } from "@/db/schema";
 import type { SessionUser } from "@/modules/users/auth";
 import { subscriberCount } from "@/modules/chat/hub";
-import { setChatRole } from "@/modules/chat/moderation";
+import { setRoomRole } from "@/modules/chat/moderation";
 import { deleteMessage, postMessage, saveChatConfig } from "@/modules/chat/service";
 import { chatStream } from "@/modules/chat/stream";
 import { makeDb } from "./helpers";
@@ -63,7 +63,7 @@ describe("tiempo real", () => {
     expect(await c.next()).toMatchObject({ event: "message", data: { body: "en vivo", mine: false } });
     await deleteMessage(h.db, admin, m.id);
     expect(await c.next()).toEqual({ event: "delete", data: { id: m.id } });
-    await setChatRole(h.db, admin, oyente.id, "moderator");
+    await setRoomRole(h.db, admin, "00000000-0000-4000-8000-000000000001", oyente.id, "moderator");
     expect(await c.next()).toMatchObject({ event: "me", data: { me: { canModerate: true, blocked: null } } });
     await saveChatConfig(h.db, admin, { enabled: true, requestsEnabled: false });
     expect(await c.next()).toMatchObject({ event: "state", data: { config: { requestsEnabled: false }, speakersOnly: false } });

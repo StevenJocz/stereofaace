@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DbHandle } from "@/lib/db";
 import type { Actor } from "@/lib/rbac";
-import { chatMembers, users } from "@/db/schema";
+import { chatMembers, roomMembers, users } from "@/db/schema";
 import type { SessionUser } from "@/modules/users/auth";
 import { userGifsHandler } from "@/modules/chat/http";
 import { muteClient, postMessage, saveChatConfig } from "@/modules/chat/service";
@@ -13,7 +13,7 @@ let n = 0;
 const mk = async (role: Actor["role"], chatRole?: "moderator"): Promise<SessionUser> => {
   const name = `r${++n}`;
   const [u] = await h.db.insert(users).values({ email: `${name}@example.com`, name: `Persona ${n}`, role }).returning();
-  if (chatRole) await h.db.insert(chatMembers).values({ userId: u.id, role: chatRole });
+  if (chatRole) await h.db.insert(roomMembers).values({ conversationId: "00000000-0000-4000-8000-000000000001", userId: u.id, role: chatRole });
   return { id: u.id, role: u.role, email: u.email, name: u.name };
 };
 const client = (u: Actor) => "u" + u.id.replace(/-/g, "");

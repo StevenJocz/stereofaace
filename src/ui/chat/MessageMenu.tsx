@@ -5,7 +5,8 @@ import type { PublicMessage } from "@/modules/chat/service";
 import type { Sanctioned } from "@/modules/chat/moderation";
 import { postJson, type Me } from "./chat-client";
 
-export const ROLE_LABEL = { admin: "Admin", moderator: "Mod", speaker: "Altavoz" } as const;
+export const ROLE_LABEL = { admin: "Admin", boss: "Jefe", moderator: "Mod", speaker: "Altavoz" } as const;
+const APPOINT = { boss: "jefe", moderator: "moderador", speaker: "altavoz" } as const;
 
 const moderate = (body: Record<string, unknown>) => postJson<{ ok: boolean }>("/api/chat/moderate", body);
 
@@ -28,25 +29,25 @@ export function MessageMenu({ message, me }: { message: PublicMessage; me: Me })
 
   return (
     <div className="chat-menu">
-      <button type="button" className="chat-menu-toggle" aria-expanded={open} aria-label={`Moderar el mensaje de ${message.nickname}`} onClick={() => setOpen(!open)}>
+      <button type="button" className="chat-menu-toggle" aria-expanded={open} aria-label={`Opciones sobre el mensaje de ${message.nickname}`} onClick={() => setOpen(!open)}>
         ⋯
       </button>
       {open && (
         <div className="chat-menu-list" role="group" aria-label="Moderación">
-          {item("Borrar", { action: "delete" })}
+          {me.canModerate && item("Borrar", { action: "delete" })}
           {!message.mine && (
             <>
+              {me.canModerate && (
+                <>
               {item("Silenciar 10 min", { action: "mute", minutes: 10 })}
               {item("Silenciar 1 h", { action: "mute", minutes: 60 })}
               {item("Silenciar 24 h", { action: "mute", minutes: 1440 })}
               {item("Expulsar", { action: "ban" }, `¿Expulsar a ${message.nickname} del chat? No podrá escribir hasta que lo readmitan.`)}
-              {me.canManageRoles && (
-                <>
-                  {item("Hacer moderador", { action: "role", role: "moderator" }, `¿Nombrar moderador a ${message.nickname}?`)}
-                  {item("Hacer altavoz", { action: "role", role: "speaker" }, `¿Nombrar altavoz a ${message.nickname}?`)}
-                  {item("Quitar rol", { action: "role", role: null })}
+              {me.role === "admin" && item("Expulsar de todas las salas", { action: "ban", everywhere: true }, `¿Expulsar a ${message.nickname} de todas las salas?`)}
                 </>
               )}
+              {me.assignable.map((role) => item(`Hacer ${APPOINT[role]}`, { action: "role", role }, `¿Nombrar ${APPOINT[role]} a ${message.nickname} en esta sala?`))}
+              {me.assignable.length > 0 && item("Quitar rango", { action: "role", role: null })}
             </>
           )}
           {error && (
@@ -61,12 +62,12 @@ export function MessageMenu({ message, me }: { message: PublicMessage; me: Me })
 }
 
 /** Barra de moderación: modo «solo altavoces» y personas sancionadas. */
-export function ModBar({ speakersOnly }: { speakersOnly: boolean }) {
+export function ModBar({ speakersOnly, room = "general" }: { speakersOnly: boolean; room?: string }) {
   const [people, setPeople] = useState<Sanctioned[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
-    const r = await fetch("/api/chat/moderate", { cache: "no-store" }).catch(() => null);
+    const r = await fetch(`/api/chat/moderate?room=${encodeURIComponent(room)}`, { cache: "no-store" }).catch(() => null);
     if (!r?.ok) return setError("No se pudo cargar la lista.");
     setPeople(((await r.json()) as { people: Sanctioned[] }).people);
   };
@@ -74,7 +75,7 @@ export function ModBar({ speakersOnly }: { speakersOnly: boolean }) {
     setError(null);
     for (const action of [p.banned ? "unban" : null, p.mutedUntil ? "unmute" : null]) {
       if (!action) continue;
-      const r = await moderate({ action, userId: p.userId });
+      const r = await moderate({ action, userId: p.userId, room });
       if (!r.ok) return setError(r.error);
     }
     await load();
@@ -88,7 +89,7 @@ export function ModBar({ speakersOnly }: { speakersOnly: boolean }) {
             type="checkbox"
             checked={speakersOnly}
             onChange={async (e) => {
-              const r = await moderate({ action: "speakersOnly", value: e.target.checked });
+              const r = await moderate({ action: "speakersOnly", value: e.target.checked, room });
               setError(r.ok ? null : r.error);
             }}
           />
