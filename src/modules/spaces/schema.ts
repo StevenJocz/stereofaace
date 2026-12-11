@@ -17,8 +17,10 @@ export type SpacePrivacy = {
   showFavorites: boolean;
   /** Mostrar cuántas personas la siguen y a cuántas sigue. */
   showFollows: boolean;
+  /** Aparecer como conectada en las salas de chat. */
+  showOnline: boolean;
 };
-export const DEFAULT_PRIVACY: SpacePrivacy = { listed: true, showLocation: true, showJoined: true, showLinks: true, showFavorites: true, showFollows: true };
+export const DEFAULT_PRIVACY: SpacePrivacy = { listed: true, showLocation: true, showJoined: true, showLinks: true, showFavorites: true, showFollows: true, showOnline: true };
 export type SpaceLinks = Partial<Record<"instagram" | "x" | "tiktok" | "facebook" | "youtube" | "spotify" | "soundcloud" | "bandcamp" | "web", string>>;
 
 /** Perfil público de una persona (StereoFace Spaces). Una fila por usuario; el diseño se guarda como JSON validado, nunca como HTML ni CSS. */
