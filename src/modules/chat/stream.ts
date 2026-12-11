@@ -78,7 +78,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         clientId = state.clientId;
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db), listRemoved(db)]);
         const history = config.enabled ? await replay(db, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
-        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me });
+        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
       };
 
       // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
