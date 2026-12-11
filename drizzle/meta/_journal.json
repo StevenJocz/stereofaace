@@ -162,6 +162,48 @@
       "when": 1797011580845,
       "tag": "0022_historias",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797018707861,
+      "tag": "0023_adjuntos",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797023511770,
+      "tag": "0024_invitados",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797024439553,
+      "tag": "0025_silencio_ip",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797025344740,
+      "tag": "0026_estilo_burbuja",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797025583333,
+      "tag": "0027_stickers",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797028350318,
+      "tag": "0028_solicitudes_camara",
+      "breakpoints": true
     }
   ]
 }
