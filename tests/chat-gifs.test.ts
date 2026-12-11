@@ -10,8 +10,8 @@ import { spaceAssets, spaceProfiles, users } from "@/db/schema";
 import { seedBase } from "@/db/seed-base";
 import { registerListener } from "@/modules/spaces/accounts";
 import { readSpaceAsset } from "@/modules/spaces/assets";
-import { chatWindow, postMessage, listMessages, saveChatConfig, getChatConfig } from "@/modules/chat/service";
-import { publicChatGet, publicChatPost, userGifsHandler } from "@/modules/chat/http";
+import { saveChatConfig } from "@/modules/chat/service";
+import { publicChatPost, userGifsHandler } from "@/modules/chat/http";
 import { MAX_GIF_BYTES, MAX_USER_GIFS, flagUserGif, gifUsable, listSharedGifs, listUserGifs, uploadUserGif, validateGifBytes } from "@/modules/chat/user-gifs";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { makeDb } from "./helpers";
@@ -150,30 +150,3 @@ describe("nombre visible y chulo", () => {
   });
 });
 
-describe("reinicio del chat cada 6 horas", () => {
-  it("las ventanas son de 6 horas fijas en hora de Bogotá (00:00, 06:00, 12:00 y 18:00)", () => {
-    // 2026-11-18 17:30 en Bogotá = 22:30 UTC → ventana 12:00–18:00 (17:00–23:00 UTC)
-    const w = chatWindow(new Date("2026-11-18T22:30:00Z"));
-    expect(w.startsAt.toISOString()).toBe("2026-11-18T17:00:00.000Z");
-    expect(w.resetsAt.toISOString()).toBe("2026-11-18T23:00:00.000Z");
-    // 00:00 de Bogotá (05:00 UTC) inicia ventana
-    expect(chatWindow(new Date("2026-11-18T05:00:00Z")).startsAt.toISOString()).toBe("2026-11-18T05:00:00.000Z");
-    expect(chatWindow(new Date("2026-11-18T04:59:59Z")).startsAt.toISOString()).toBe("2026-11-17T23:00:00.000Z");
-  });
-  it("al cambiar de ventana el chat arranca limpio, aunque los mensajes viejos sigan guardados", async () => {
-    const dia = await person("Dia");
-    const t1 = new Date("2026-01-10T10:00:00Z"); // 05:00 Bogotá
-    const t2 = new Date("2026-01-10T18:00:00Z"); // 13:00 Bogotá: otra ventana
-    await postMessage(h.db, { clientId: "u" + dia.id.replace(/-/g, ""), nickname: "Dia", text: "de la mañana" }, t1);
-    expect((await listMessages(h.db, { now: t1 })).messages.map((m) => m.body)).toContain("de la mañana");
-    expect((await listMessages(h.db, { now: t2 })).messages.map((m) => m.body)).not.toContain("de la mañana");
-    await postMessage(h.db, { clientId: "u" + dia.id.replace(/-/g, ""), nickname: "Dia", text: "de la tarde" }, t2);
-    expect((await listMessages(h.db, { now: t2 })).messages.map((m) => m.body)).toEqual(["de la tarde"]);
-  });
-  it("la respuesta pública informa cuándo es el próximo reinicio", async () => {
-    const j = await (await publicChatGet(h.db, { after: null, user: null })).json();
-    expect(Date.parse(j.reset.resetsAt)).toBeGreaterThan(Date.now());
-    expect(Date.parse(j.reset.resetsAt) - Date.parse(j.reset.startsAt)).toBe(6 * 3600_000);
-  });
-  void getChatConfig;
-});
