@@ -14,18 +14,19 @@ Crear una comunidad dentro de stereoface.online: un chat parecido a WhatsApp, de
 
 **Elegido por el dueño del proyecto: 1 y 2, empezando por lo básico.** Interpretación propuesta: la fase 1 usa SSE y la opción 2 entra en la fase 3, cuando privados y presencia la justifiquen. No se mantienen dos transportes a la vez.
 
-## Fases
+## Etapas
 
-| Fase | Contenido |
-|---|---|
-| **1 (este diseño)** | Tiempo real, roles, moderación, historial permanente, más emoticones. Una sola sala. |
-| 2 | Varias salas, diseño tipo WhatsApp, responder a un mensaje. |
-| 3 | WebSocket: privados, grupos, «escribiendo…», quién está en línea. |
-| 4 | Cámara y voz con LiveKit (ya integrado en el proyecto). |
-
-Cada fase posterior tendrá su propio diseño.
+Las etapas y la visión completa de StereoFace Community están en `docs/community/2026-12-11-diagnostico-y-plan.md` (7 etapas). Este documento cubre solo la **etapa 1: terminar y estabilizar el chat**, aquí llamada fase 1.
 
 ## Fase 1
+
+### Modelo de conversaciones (aprobado el 2026-12-11)
+
+- `conversations`: tipo `room`, `group` o `direct`, nombre y modo «solo altavoces». En esta fase solo existe la sala **General**.
+- `messages`: todos los mensajes, cada uno en una conversación.
+- Los mensajes de `chat_messages` se **copian** a la sala General conservando su número de orden. La tabla antigua se conserva y deja de escribirse.
+- Una sola función decide quién lee y escribe cada conversación. En esta fase, cualquier conversación que no sea una sala pública se deniega.
+- La migración es aditiva. Si se vuelve a la versión anterior del código, los mensajes escritos después no aparecerán en ella.
 
 ### Tiempo real
 
@@ -88,7 +89,8 @@ Cada fase posterior tendrá su propio diseño.
 ## Restricciones
 
 - Next.js 16.4.6: leer la guía en `node_modules/next/dist/docs/` antes de escribir código (`AGENTS.md`).
-- Drizzle y PostgreSQL; la siguiente migración es la 0019.
+- Drizzle y PostgreSQL; las migraciones son la 0019 (roles) y la 0020 (conversaciones).
+- Sin commits sin autorización del dueño, sin push y sin despliegue.
 - Las pruebas con `vitest` siguen pasando; las del reinicio cada 6 horas se actualizan.
 - El chat del estudio (`DeskChat`), los pedidos de canciones y los GIF propios siguen funcionando.
 

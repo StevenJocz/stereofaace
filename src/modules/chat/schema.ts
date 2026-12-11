@@ -2,6 +2,47 @@ import { bigserial, boolean, index, pgTable, text, timestamp, uuid } from "drizz
 import { pk, timestamps } from "@/lib/db/columns";
 import { users } from "@/modules/users/schema";
 
+/** Una conversación: sala pública, grupo o privado. En la etapa 1 solo existe la sala General. */
+export const conversations = pgTable("conversations", {
+  id: pk(),
+  slug: text("slug").unique(),
+  /** room | group | direct */
+  kind: text("kind").notNull().default("room"),
+  title: text("title").notNull(),
+  speakersOnly: boolean("speakers_only").notNull().default(false),
+  ...timestamps,
+});
+
+/** Mensajes de todas las conversaciones. Se leen siempre filtrando por conversación. `seq` es el cursor de los clientes. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: pk(),
+    seq: bigserial("seq", { mode: "number" }).notNull().unique(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    /** Identificador con el que se silencia («u» + id de la cuenta). */
+    clientId: text("client_id").notNull(),
+    /** Nombre al momento de escribir. */
+    nickname: text("nickname").notNull(),
+    verified: boolean("verified").notNull().default(false),
+    /** Insignia al momento de escribir: admin, moderator o speaker. */
+    authorRole: text("author_role"),
+    /** message | request | announcement */
+    kind: text("kind").notNull().default("message"),
+    body: text("body"),
+    artist: text("artist"),
+    note: text("note"),
+    gif: text("gif"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("messages_conversation_seq_idx").on(t.conversationId, t.seq)],
+);
+
+/** Tabla anterior del chat: se conserva (sus filas se copiaron a `messages`) y ya no se escribe. */
 /** Mensajes del chat público de la radio. `seq` es el cursor que usan los clientes para pedir solo lo nuevo. */
 export const chatMessages = pgTable(
   "chat_messages",

@@ -7,7 +7,8 @@ import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
-import { chatMessages, chatMutes, songRequests } from "./schema";
+import { GENERAL_ID } from "./conversations";
+import { chatMutes, messages, songRequests } from "./schema";
 
 const KEY = "chat";
 const MAX_PENDING_PER_CLIENT = 3;
@@ -121,14 +122,14 @@ export async function postMessage(
   if (v.gif?.startsWith("u:") && !(await gifUsable(db, v.gif))) throw new DomainError("bad_gif", "Ese GIF ya no está disponible.");
   await assertNotMuted(db, input.clientId, now);
   const [row] = await db
-    .insert(chatMessages)
-    .values({ clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
+    .insert(messages)
+    .values({ conversationId: GENERAL_ID, authorId: input.userId, clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
     .returning();
-  if (row.seq % 100 === 0) await db.delete(chatMessages).where(lt(chatMessages.createdAt, new Date(now.getTime() - KEEP_DAYS * 86_400_000)));
+  if (row.seq % 100 === 0) await db.delete(messages).where(lt(messages.createdAt, new Date(now.getTime() - KEEP_DAYS * 86_400_000)));
   return toPublic(row, true);
 }
 
-type MessageRow = typeof chatMessages.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
 const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   id: r.seq,
   kind: r.kind === "request" ? "request" : "message",
@@ -148,12 +149,12 @@ async function loadMessages(db: Db, q: ListQ) {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 100);
   // Solo se ve lo de la ventana actual: al llegar la hora de reinicio el chat vuelve a empezar limpio.
   const win = chatWindow(q.now);
-  const where = and(isNull(chatMessages.deletedAt), gte(chatMessages.createdAt, win.startsAt), lt(chatMessages.createdAt, win.resetsAt), q.after !== undefined ? gt(chatMessages.seq, q.after) : undefined);
+  const where = and(eq(messages.conversationId, GENERAL_ID), isNull(messages.deletedAt), gte(messages.createdAt, win.startsAt), lt(messages.createdAt, win.resetsAt), q.after !== undefined ? gt(messages.seq, q.after) : undefined);
   // Primera carga: los últimos N; con cursor: lo nuevo en orden.
   const rows =
     q.after === undefined
-      ? (await db.select().from(chatMessages).where(where).orderBy(desc(chatMessages.seq)).limit(limit)).reverse()
-      : await db.select().from(chatMessages).where(where).orderBy(asc(chatMessages.seq)).limit(limit);
+      ? (await db.select().from(messages).where(where).orderBy(desc(messages.seq)).limit(limit)).reverse()
+      : await db.select().from(messages).where(where).orderBy(asc(messages.seq)).limit(limit);
   return rows;
 }
 
@@ -178,7 +179,7 @@ export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): 
 
 export async function deleteMessage(db: Db, actor: Actor | null, seq: number): Promise<void> {
   assertCan(actor, "studio:update");
-  await db.update(chatMessages).set({ deletedAt: new Date() }).where(eq(chatMessages.seq, seq));
+  await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
 }
 
 /** Silencia a un navegador por `minutes` minutos; 0 levanta el silencio. */
@@ -223,7 +224,7 @@ export async function createRequest(
     .returning({ id: songRequests.id });
   // Tarjeta en el chat: «Fulano pidió Título — Artista» (solo si el chat está abierto).
   if (cfg.enabled) {
-    await db.insert(chatMessages).values({ clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now });
+    await db.insert(messages).values({ conversationId: GENERAL_ID, clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now });
   }
   return { id: row.id, duplicate: false };
 }
