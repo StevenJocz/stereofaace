@@ -44,6 +44,12 @@ export const messages = pgTable(
     artist: text("artist"),
     note: text("note"),
     gif: text("gif"),
+    /** Adjunto: «yt:<id de video>» o «img|voice|draw:<id en chat_media>». */
+    attachment: text("attachment"),
+    /** Hash de la conexión desde la que se escribió; se borra a las 24 h y solo sirve para silenciar por IP. */
+    ipHash: text("ip_hash"),
+    /** Colores del autor al escribir («texto|fondo»); cada mensaje conserva los suyos. */
+    style: text("style"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -195,4 +201,119 @@ export const roomStories = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("room_stories_room_idx").on(t.conversationId, t.expiresAt)],
+);
+
+/** Archivos de los mensajes (imagen, nota de voz, dibujo). Solo se sirven mientras el mensaje exista. */
+export const chatMedia = pgTable(
+  "chat_media",
+  {
+    id: uuid("id").primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    /** img | voice | draw */
+    kind: text("kind").notNull(),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chat_media_room_idx").on(t.conversationId)],
+);
+
+/**
+ * Invitados: personas sin cuenta que escriben en el chat con un nombre libre. Solo se guarda el hash de la cookie;
+ * el nombre queda reservado mientras el invitado esté activo.
+ */
+export const chatGuests = pgTable(
+  "chat_guests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tokenHash: text("token_hash").notNull().unique(),
+    nickname: text("nickname").notNull(),
+    /** Nombre sin mayúsculas, tildes ni separadores: dos invitados no pueden parecerse. */
+    nicknameKey: text("nickname_key").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chat_guests_seen_idx").on(t.lastSeenAt)],
+);
+
+/** Silencios por conexión (hash de IP), de una hora como máximo. */
+export const chatIpMutes = pgTable("chat_ip_mutes", {
+  ipHash: text("ip_hash").primaryKey(),
+  until: timestamp("until", { withTimezone: true }).notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Colores de letra y de burbuja que cada cuenta elige para sus mensajes en las salas. */
+export const chatStyles = pgTable("chat_styles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  textColor: text("text_color").notNull(),
+  bubbleColor: text("bubble_color").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Banco de stickers de la comunidad: los sube cada cuenta y lo ve todo el chat. El archivo vive en el disco de medios, por id. */
+export const chatStickers = pgTable(
+  "chat_stickers",
+  {
+    id: pk(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default(""),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    animated: boolean("animated").notNull().default(false),
+    /** ok | flagged (retirado por el equipo) */
+    status: text("status").notNull().default("ok"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chat_stickers_owner_idx").on(t.ownerId), index("chat_stickers_recent_idx").on(t.status, t.createdAt)],
+);
+
+/** Stickers favoritos de cada cuenta. */
+export const chatStickerFavs = pgTable(
+  "chat_sticker_favs",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    stickerId: uuid("sticker_id")
+      .notNull()
+      .references(() => chatStickers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.stickerId] })],
+);
+
+/**
+ * Solicitudes para ver la cámara de otra persona en una sala. Nadie ve una cámara sin que su dueña acepte.
+ * pending → accepted | rejected → ended. Esta tabla es solo el permiso: el video se añade aparte.
+ */
+export const chatCameraRequests = pgTable(
+  "chat_camera_requests",
+  {
+    id: pk(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    viewerId: uuid("viewer_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** pending | accepted | rejected | ended */
+    status: text("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [index("chat_camera_owner_idx").on(t.ownerId, t.status), index("chat_camera_viewer_idx").on(t.viewerId, t.status)],
 );
