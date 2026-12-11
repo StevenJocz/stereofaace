@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Antes de escribir código de Next.js, leer la guía en `node_modules/next/dist/docs/` (`AGENTS.md`).
-- Rama `feat/chat-comunidad`, creada desde `main`. La migración nueva es la `0019`, generada con `npm run db:generate`.
+- Rama `feat/chat-comunidad`, creada desde `main`. Migraciones aditivas: `0019` (hecha) y `0020`, generadas con `npm run db:generate`.
 - No tocar ni añadir al commit `docs/emisora/`.
 - Roles del chat: `admin`, `moderator`, `speaker`, `member`. No cambian el rol de la cuenta ni dan acceso al panel.
 - `superadmin` y `admin` son administradores del chat. `locutor` (permiso `studio:update`) conserva la moderación.
@@ -21,15 +21,17 @@
 - Los permisos se comprueban en el servidor. Ninguna respuesta pública incluye `clientId`.
 - `DeskChat`, pedidos de canciones y GIF propios siguen funcionando.
 - Textos de la interfaz en español.
+- **Commits:** los pasos `git commit` solo se ejecutan con autorización del dueño. Sin push ni despliegue.
+- Todo mensaje se lee y escribe en `messages`, siempre filtrado por conversación; nada nuevo escribe en `chat_messages`.
 - Cada tarea termina con `npm test`, `npm run typecheck` y `npm run lint` sin errores.
 
 ## Review Focus
 
-1. Mensajes o borrados que ocurren mientras el cliente está desconectado: al reconectar se ven los nuevos y desaparecen los borrados (tarea 5).
-2. Más de 100 mensajes perdidos durante la desconexión: llegan todos, sin huecos (tarea 5).
-3. A alguien le quitan el rol o lo expulsan con el chat abierto: pierde los controles sin recargar y el servidor rechaza sus acciones (tareas 4 y 5).
-4. Pedido de canción en modo «solo altavoces» por un miembro: se registra, pero no publica tarjeta (tarea 3).
-5. Texto con `:)` o `:D` pegado a otras palabras (`C:Downloads`, `(ver:D)`): no se convierte (tarea 7).
+1. Mensajes o borrados que ocurren mientras el cliente está desconectado: al reconectar se ven los nuevos y desaparecen los borrados (tarea 6).
+2. Más de 100 mensajes perdidos durante la desconexión: llegan todos, sin huecos (tarea 6).
+3. A alguien le quitan el rol o lo expulsan con el chat abierto: pierde los controles sin recargar y el servidor rechaza sus acciones (tareas 5 y 6).
+4. Pedido de canción en modo «solo altavoces» por un miembro: se registra, pero no publica tarjeta (tarea 4).
+5. Texto con `:)` o `:D` pegado a otras palabras (`C:Downloads`, `(ver:D)`): no se convierte (tarea 8).
 
 ## Archivos
 
@@ -39,6 +41,7 @@
 | `src/modules/chat/moderation.ts` (nuevo) | Acciones de moderación, nombramientos y auditoría. |
 | `src/modules/chat/hub.ts` (nuevo) | Concentrador de eventos en memoria. |
 | `src/modules/chat/stream.ts` (nuevo) | Respuesta SSE. |
+| `src/modules/chat/conversations.ts` (nuevo) | Sala General y quién accede a cada conversación. |
 | `src/modules/chat/service.ts`, `http.ts`, `schema.ts` | Reglas de publicación, historial, rutas. |
 | `src/app/api/chat/stream/route.ts`, `src/app/api/chat/moderate/route.ts` (nuevos) | Rutas. |
 | `src/ui/chat/useChatStream.ts`, `MessageMenu.tsx` (nuevos) | Conexión y menú de moderación. |
@@ -81,7 +84,42 @@ expect(userIdOfClient("c5")).toBeNull();
 - [ ] **Step 4:** Misma orden → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): roles de moderador y altavoz"` (incluye la spec y este plan).
 
-### Task 2: Historial permanente y mensajes de 1000 caracteres
+### Task 2: Modelo de conversaciones
+
+**Files:**
+- Create: `src/modules/chat/conversations.ts`, `drizzle/0020_*.sql`
+- Modify: `src/modules/chat/schema.ts`, `service.ts`
+- Test: `tests/chat-conversations.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `conversations`: `id` uuid PK, `slug` text único nulo, `kind` text (`'room'|'group'|'direct'`, por defecto `room`), `title` text, `speakersOnly` boolean (`false`), `...timestamps`.
+  - `messages`: `id` uuid PK, `seq` bigserial único, `conversationId` uuid → `conversations` (cascade), `authorId` uuid nulo → `users` (set null), y de `chatMessages`: `clientId`, `nickname`, `verified`, `authorRole`, `kind`, `body`, `artist`, `note`, `gif`, `deletedAt`, `createdAt`. Índice `(conversation_id, seq)`.
+  - `GENERAL_ID = "00000000-0000-4000-8000-000000000001"`
+  - `assertRoomAccess(db: Db, conversationId: string): Promise<void>` lanza `DomainError("not_found", "Esa conversación no existe.")` si no existe o no es `room`.
+- `chatMessages` sigue declarada en el esquema (con las columnas de `0019`) para que Drizzle no genere un borrado. `PublicMessage` no cambia.
+
+- [ ] **Step 1: Prueba**
+
+```ts
+await assertRoomAccess(db, GENERAL_ID);
+const [dm] = await db.insert(conversations).values({ kind: "direct", title: "privado" }).returning();
+await expect(assertRoomAccess(db, dm.id)).rejects.toMatchObject({ code: "not_found" });
+await db.insert(messages).values({ conversationId: dm.id, clientId: "c9", nickname: "Ana", body: "secreto" });
+expect(JSON.stringify(await listMessages(db, {}))).not.toContain("secreto");
+expect(JSON.stringify(await listMessagesAdmin(db, locutor, {}))).not.toContain("secreto");
+await expect(deleteMessage(db, locutor, dmSeq)).resolves.toBeUndefined();
+expect((await db.select().from(messages).where(eq(messages.seq, dmSeq)))[0].deletedAt).toBeNull(); // el equipo no toca privados
+```
+
+Prueba de la copia: aplicar las migraciones hasta `0019` en una base vacía, insertar un usuario y dos filas en `chat_messages`, aplicar `0020` y comprobar que `messages` las tiene con el mismo `seq`, en `GENERAL_ID`, con `author_id` del usuario cuando `client_id` es `u` + su id; y que un `postMessage` posterior recibe un `seq` mayor.
+
+- [ ] **Step 2:** `npx vitest run tests/chat-conversations.test.ts` → FAIL.
+- [ ] **Step 3:** Añadir las tablas, generar `0020` y completar el SQL a mano: crear la sala (`slug` `general`, título «General», `ON CONFLICT DO NOTHING`), copiar los mensajes con su `id` y `seq` (`ON CONFLICT DO NOTHING`) y ajustar la secuencia con `setval`. Cambiar `service.ts` a `messages`, filtrando siempre por `GENERAL_ID`.
+- [ ] **Step 4:** Prueba nueva → PASS. `npm test`: solo fallan las 3 pruebas de historial ya escritas para la tarea 3.
+- [ ] **Step 5:** `git commit -m "feat(chat): modelo de conversaciones"`
+
+### Task 3: Historial permanente y mensajes de 1000 caracteres
 
 **Files:**
 - Modify: `src/modules/chat/service.ts`, `http.ts`, `src/app/api/chat/messages/route.ts`, `src/ui/chat/chat-client.ts`, `ChatPanel.tsx`
@@ -116,7 +154,7 @@ expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1001) })).toThr
 - [ ] **Step 4:** `npm test -- chat` → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): historial permanente"`
 
-### Task 3: Reglas de publicación (expulsados, «solo altavoces», anuncios, insignias)
+### Task 4: Reglas de publicación (expulsados, «solo altavoces», anuncios, insignias)
 
 **Files:**
 - Modify: `src/modules/chat/service.ts`, `http.ts`
@@ -125,8 +163,8 @@ expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1001) })).toThr
 **Interfaces:**
 - Consumes: `chatPowers`, `userIdOfClient`, `chatMembers`.
 - Produces:
-  - `getSpeakersOnly(db): Promise<boolean>` y `setSpeakersOnly(db, actor: Actor | null, value: boolean): Promise<void>` (exige `canModerate`; clave `chat_room` de `siteSettings`; `ChatConfig` no cambia).
-  - `postMessage` acepta `announce?: boolean`; el rol sale de `userId` en el servidor, nunca de la petición.
+  - `getSpeakersOnly(db): Promise<boolean>` (lee `conversations.speakersOnly` de `GENERAL_ID`) y `setSpeakersOnly(db, actor: Actor | null, value: boolean): Promise<void>` (exige `canModerate`; `ChatConfig` no cambia).
+  - `postMessage` acepta `announce?: boolean`; `userId` se guarda en `messages.authorId` y el rol sale de él en el servidor, nunca de la petición.
   - `PublicMessage.kind: "message"|"request"|"announcement"` y `PublicMessage.role: "admin"|"moderator"|"speaker"|null`.
   - Errores: `chat_restricted` («Ahora solo escriben los altavoces.»), `chat_banned` («Te expulsaron del chat.»), `chat_forbidden` («No puedes publicar anuncios.»). Los tres responden 403.
 
@@ -158,7 +196,7 @@ await expect(createRequest(db, { clientId: client(oyente), nickname: "Ana", titl
 - [ ] **Step 4:** → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): solo altavoces, anuncios y expulsados"`
 
-### Task 4: Moderación desde el chat
+### Task 5: Moderación desde el chat
 
 **Files:**
 - Create: `src/modules/chat/moderation.ts`, `src/app/api/chat/moderate/route.ts`
@@ -197,7 +235,7 @@ expect((await db.select().from(auditLogs)).map((a) => a.action)).toEqual(expect.
 - [ ] **Step 4:** → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): moderación, nombramientos y auditoría"`
 
-### Task 5: Tiempo real en el servidor (SSE)
+### Task 6: Tiempo real en el servidor (SSE)
 
 **Files:**
 - Create: `src/modules/chat/hub.ts`, `stream.ts`, `src/app/api/chat/stream/route.ts`
@@ -234,7 +272,7 @@ expect(hello.removed).toContain(deletedId);
 - [ ] **Step 4:** → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): tiempo real por SSE"`
 
-### Task 6: Panel conectado y controles de moderación
+### Task 7: Panel conectado y controles de moderación
 
 **Files:**
 - Create: `src/ui/chat/useChatStream.ts`, `MessageMenu.tsx`
@@ -242,7 +280,7 @@ expect(hello.removed).toContain(deletedId);
 - Test: `tests/chat-client.test.ts`
 
 **Interfaces:**
-- Consumes: eventos SSE de la tarea 5 y `/api/chat/moderate` de la tarea 4.
+- Consumes: eventos SSE de la tarea 6 y `/api/chat/moderate` de la tarea 5.
 - Produces: `applyHello(current: PublicMessage[], incoming: PublicMessage[], removed: number[]): PublicMessage[]`; `useChatStream(open: boolean)` devuelve `{ config, speakersOnly, viewer, me, messages, hasMore, loadOlder, addLocal }`.
 
 - [ ] **Step 1: Prueba**
@@ -256,7 +294,7 @@ expect(applyHello([m(1), m(2)], [m(3)], [2]).map((x) => x.id)).toEqual([1, 3]);
 - [ ] **Step 4:** En el panel: insignias «Admin», «Mod» y «Altavoz»; anuncios destacados (`.chat-announcement`); menú por mensaje para quien modera (borrar, silenciar 10 min / 1 h / 24 h, expulsar con confirmación); «Hacer moderador», «Hacer altavoz» y «Quitar rol» para administradores; interruptor «Solo altavoces»; lista de sancionados con «Readmitir»; casilla «Anuncio» si `canAnnounce`; aviso en lugar del campo de texto cuando está restringido o expulsado.
 - [ ] **Step 5:** Pruebas → PASS. `git commit -m "feat(chat): panel en tiempo real con moderación"`
 
-### Task 7: Más emoticones
+### Task 8: Más emoticones
 
 **Files:**
 - Modify: `src/ui/chat/emojis.ts`, `ChatPanel.tsx`
@@ -279,7 +317,7 @@ expect(EMOJI_GROUPS.length).toBeGreaterThanOrEqual(6);
 - [ ] **Step 4:** → PASS.
 - [ ] **Step 5:** `git commit -m "feat(chat): más emoticones"`
 
-### Task 8: Comprobación en el navegador
+### Task 9: Comprobación en el navegador
 
 - [ ] **Step 1:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build` → sin errores.
 - [ ] **Step 2:** Con el servidor local y dos sesiones de prueba (administrador y oyente): el mensaje aparece en la otra sesión sin recargar; borrar, silenciar, expulsar, «solo altavoces» y anuncio funcionan; la radio sigue sonando al abrir y cerrar el chat.
