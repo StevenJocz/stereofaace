@@ -134,6 +134,13 @@
       "when": 1795599586841,
       "tag": "0018_programador_eventos",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797007019340,
+      "tag": "0019_chat_comunidad",
+      "breakpoints": true
     }
   ]
 }
