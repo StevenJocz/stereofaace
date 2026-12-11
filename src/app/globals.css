@@ -2811,14 +2811,6 @@ body[data-radio="on"] .adm-shell {
   text-transform: uppercase;
   color: var(--muted);
 }
-.chat-role[data-role="admin"] {
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
-}
-.chat-role[data-role="moderator"] {
-  border-color: var(--violet);
-  color: var(--violet);
-}
 .chat-announcement {
   border-left: 3px solid var(--accent);
   padding-left: 0.6rem;

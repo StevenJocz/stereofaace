@@ -5,14 +5,14 @@ import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
 import { users } from "@/modules/users/schema";
 import { recordAudit } from "@/modules/users/audit";
-import { assertMaySanction, assertModerator, chatPowers, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
+import { assertMaySanction, assertModerator, chatPowers, isRoomRole, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
 import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { GENERAL_ID } from "./conversations";
 import { publish } from "./hub";
-import { chatMembers, chatMutes, conversations, messages, songRequests } from "./schema";
+import { chatMembers, chatMutes, conversations, messages, roomMembers, songRequests } from "./schema";
 
 const KEY = "chat";
 const MAX_PENDING_PER_CLIENT = 3;
@@ -76,10 +76,10 @@ export async function saveChatConfig(db: Db, actor: Actor | null, cfg: ChatConfi
 }
 
 /** Poderes de la cuenta que escribe (leídos en el servidor), o nulo si no es una cuenta. */
-async function accountOf(db: Db, userId: string | null | undefined): Promise<{ id: string; powers: ChatPowers } | null> {
+async function accountOf(db: Db, userId: string | null | undefined, roomId: string = GENERAL_ID): Promise<{ id: string; powers: ChatPowers } | null> {
   if (!userId) return null;
   const [u] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, userId));
-  return u ? { id: u.id, powers: await chatPowers(db, u) } : null;
+  return u ? { id: u.id, powers: await chatPowers(db, u, roomId) } : null;
 }
 
 const badge = (p: ChatPowers | undefined): Exclude<ChatRole, "member"> | null => (p && p.role !== "member" ? p.role : null);
@@ -90,17 +90,19 @@ export async function getSpeakersOnly(db: Db, roomId: string = GENERAL_ID): Prom
 }
 
 export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolean, roomId: string = GENERAL_ID): Promise<void> {
-  await assertModerator(db, actor);
+  await assertModerator(db, actor, roomId);
   await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, roomId));
   await recordAudit(db, { userId: actor!.id, action: "chat.speakers_only", entity: "chat", entityId: roomId, diff: { value } });
   publish({ type: "state", roomId });
 }
 
-export async function assertNotMuted(db: Db, clientId: string, now: Date) {
+export async function assertNotMuted(db: Db, clientId: string, now: Date, roomId: string = GENERAL_ID) {
   const userId = userIdOfClient(clientId);
   if (userId) {
     const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, userId));
-    if (member?.bannedAt) throw new DomainError("chat_banned", "Te expulsaron del chat.");
+    const [local] = await db.select({ bannedAt: roomMembers.bannedAt, mutedUntil: roomMembers.mutedUntil }).from(roomMembers).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, userId)));
+    if (member?.bannedAt || local?.bannedAt) throw new DomainError("chat_banned", "Te expulsaron del chat.");
+    if (local?.mutedUntil && local.mutedUntil.getTime() > now.getTime()) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
   }
   const [m] = await db.select().from(chatMutes).where(eq(chatMutes.clientId, clientId));
   if (m && m.until.getTime() > now.getTime()) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
@@ -143,8 +145,8 @@ export async function postMessage(
   const [room] = await db.select({ kind: conversations.kind, archivedAt: conversations.archivedAt }).from(conversations).where(eq(conversations.id, roomId));
   if (room?.kind !== "room" || room.archivedAt) throw new DomainError("not_found", "Esa sala no existe.");
   if (v.gif?.startsWith("u:") && !(await gifUsable(db, v.gif))) throw new DomainError("bad_gif", "Ese GIF ya no está disponible.");
-  await assertNotMuted(db, input.clientId, now);
-  const account = await accountOf(db, input.userId);
+  await assertNotMuted(db, input.clientId, now, roomId);
+  const account = await accountOf(db, input.userId, roomId);
   if (input.announce && !account?.powers.canAnnounce) throw new DomainError("chat_forbidden", "No puedes publicar anuncios.");
   if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db, roomId))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
   const [row] = await db
@@ -159,7 +161,7 @@ type MessageRow = typeof messages.$inferSelect;
 const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   id: r.seq,
   kind: r.kind === "request" || r.kind === "announcement" ? r.kind : "message",
-  role: r.authorRole === "admin" || r.authorRole === "moderator" || r.authorRole === "speaker" ? r.authorRole : null,
+  role: r.authorRole === "admin" || isRoomRole(r.authorRole) ? r.authorRole : null,
   nickname: r.nickname,
   verified: r.verified,
   body: r.body,
@@ -209,29 +211,34 @@ export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): 
 }
 
 export async function deleteMessage(db: Db, actor: Actor | null, seq: number): Promise<void> {
-  await assertModerator(db, actor);
+  const [found] = await db.select({ roomId: messages.conversationId }).from(messages).where(and(eq(messages.seq, seq), inARoom(db)));
+  await assertModerator(db, actor, found?.roomId ?? GENERAL_ID);
   const [gone] = await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.seq, seq), inARoom(db))).returning({ roomId: messages.conversationId });
   if (gone) publish({ type: "delete", roomId: gone.roomId, id: seq });
   await recordAudit(db, { userId: actor!.id, action: "chat.delete", entity: "chat", entityId: String(seq) });
 }
 
-/** Silencia a un navegador por `minutes` minutos; 0 levanta el silencio. */
-export async function muteClient(db: Db, actor: Actor | null, clientId: string, minutes: number, now: Date = new Date()): Promise<void> {
-  await assertModerator(db, actor);
+/** Silencia en una sala por `minutes` minutos; 0 levanta el silencio. */
+export async function muteClient(db: Db, actor: Actor | null, clientId: string, minutes: number, now: Date = new Date(), roomId: string = GENERAL_ID): Promise<void> {
+  const mine = await assertModerator(db, actor, roomId);
+  const userId = userIdOfClient(clientId);
   if (!clientId || clientId.length > 80) throw new DomainError("bad_client", "Identificador no válido.");
   if (minutes <= 0) {
-    if (userIdOfClient(clientId) === actor!.id) throw new DomainError("chat_protected", "No puedes levantar tu propia sanción.");
-    await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
+    if (userId === actor!.id) throw new DomainError("chat_protected", "No puedes levantar tu propia sanción.");
+    if (userId) await db.update(roomMembers).set({ mutedUntil: null }).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, userId)));
+    // Los silencios antiguos valen en todas las salas: solo los levanta General o un administrador.
+    if (roomId === GENERAL_ID || mine.role === "admin") await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
     await recordAudit(db, { userId: actor!.id, action: "chat.unmute", entity: "chat", entityId: clientId });
     publish({ type: "me", clientId });
     return;
   }
-  await assertMaySanction(db, actor, userIdOfClient(clientId));
+  await assertMaySanction(db, actor, userId, roomId);
   const until = new Date(now.getTime() + Math.min(minutes, 60 * 24 * 30) * 60_000);
-  await db
-    .insert(chatMutes)
-    .values({ clientId, until, createdBy: actor!.id })
-    .onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor!.id } });
+  if (userId) {
+    await db.insert(roomMembers).values({ conversationId: roomId, userId, mutedUntil: until }).onConflictDoUpdate({ target: [roomMembers.conversationId, roomMembers.userId], set: { mutedUntil: until } });
+  } else {
+    await db.insert(chatMutes).values({ clientId, until, createdBy: actor!.id }).onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor!.id } });
+  }
   await recordAudit(db, { userId: actor!.id, action: "chat.mute", entity: "chat", entityId: clientId, diff: { minutes } });
   publish({ type: "me", clientId });
 }

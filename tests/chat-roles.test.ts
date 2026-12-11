@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DbHandle } from "@/lib/db";
 import type { Actor } from "@/lib/rbac";
-import { chatMembers, users } from "@/db/schema";
+import { roomMembers, users } from "@/db/schema";
+import { GENERAL_ID } from "@/modules/chat/conversations";
 import { chatPowers, userIdOfClient } from "@/modules/chat/roles";
 import { makeDb } from "./helpers";
 
@@ -15,8 +16,8 @@ beforeAll(async () => {
 });
 afterAll(() => h.close());
 
-const all = { canModerate: true, canAnnounce: true, canManageRoles: true, canSpeakRestricted: true };
-const none = { canModerate: false, canAnnounce: false, canManageRoles: false, canSpeakRestricted: false };
+const all = { canModerate: true, canAnnounce: true, assignable: ["boss", "moderator", "speaker"], canSpeakRestricted: true };
+const none = { canModerate: false, canAnnounce: false, assignable: [], canSpeakRestricted: false };
 
 describe("roles del chat", () => {
   it("los administradores de StereoFace lo pueden todo", async () => {
@@ -29,7 +30,7 @@ describe("roles del chat", () => {
   it("el moderador modera; el altavoz anuncia", async () => {
     const mod = await mk("oyente", "mod");
     const alt = await mk("oyente", "alt");
-    await h.db.insert(chatMembers).values([{ userId: mod.id, role: "moderator" }, { userId: alt.id, role: "speaker" }]);
+    await h.db.insert(roomMembers).values([{ conversationId: GENERAL_ID, userId: mod.id, role: "moderator" }, { conversationId: GENERAL_ID, userId: alt.id, role: "speaker" }]);
     expect(await chatPowers(h.db, mod)).toEqual({ role: "moderator", ...none, canModerate: true, canSpeakRestricted: true });
     expect(await chatPowers(h.db, alt)).toEqual({ role: "speaker", ...none, canAnnounce: true, canSpeakRestricted: true });
   });

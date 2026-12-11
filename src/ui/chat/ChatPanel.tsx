@@ -6,6 +6,7 @@ import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
 import { EMOJI_GROUPS, withEmoticons } from "./emojis";
 import { postJson, type ChatConfig, type Me, type RequestsResponse, type Viewer } from "./chat-client";
 import { MessageMenu, ModBar, ROLE_LABEL } from "./MessageMenu";
+import "./roles.css";
 import { useChatStream } from "./useChatStream";
 
 const POLL_MS = 3500;
@@ -264,23 +265,23 @@ function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, message
                 {m.note && <p className="chat-request-note">“{m.note}”</p>}
               </div>
               <time className="mono muted self-start text-[0.58rem]">{hhmm(m.at)}</time>
-              {me?.canModerate && <MessageMenu message={m} me={me} />}
+              {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
             </div>
           ) : (
           <div key={m.id} className={m.kind === "announcement" ? "chat-msg chat-announcement" : "chat-msg"} data-mine={m.mine}>
             {m.kind === "announcement" && <p className="chat-announcement-label">Anuncio</p>}
-            <span className="chat-nick">
+            <span className={m.role ? `chat-nick role-${m.role}` : "chat-nick"}>
               {m.nickname}
               {m.verified && <Check />}
             </span>
-            {m.role && <span className="chat-role" data-role={m.role}>{ROLE_LABEL[m.role]}</span>}
+            {m.role && <span className={`chat-role role-${m.role}`}>{ROLE_LABEL[m.role]}</span>}
             <time className="mono muted text-[0.6rem]">{hhmm(m.at)}</time>
             {m.body && <p className="chat-body">{withEmoticons(m.body)}</p>}
             {gifView(m.gif) && (
               // eslint-disable-next-line @next/next/no-img-element -- GIF de la bandeja (/public) o propio de alguien (servido por /s)
               <img src={gifView(m.gif)!.src} alt={gifView(m.gif)!.label} className="chat-gif" width={96} height={96} loading="lazy" />
             )}
-            {me?.canModerate && <MessageMenu message={m} me={me} />}
+            {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
           </div>
           ),
         )}

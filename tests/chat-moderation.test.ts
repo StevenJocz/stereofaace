@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DbHandle } from "@/lib/db";
 import { resetRateLimits } from "@/lib/rate-limit";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
-import { auditLogs, chatMembers, users } from "@/db/schema";
+import { auditLogs, roomMembers, users } from "@/db/schema";
 import type { SessionUser } from "@/modules/users/auth";
 import { chatModerateHandler } from "@/modules/chat/http";
-import { banUser, listSanctioned, setChatRole, unbanUser } from "@/modules/chat/moderation";
+import { banUser, listSanctioned, setRoomRole, unbanUser } from "@/modules/chat/moderation";
+import { GENERAL_ID } from "@/modules/chat/conversations";
 import { chatPowers } from "@/modules/chat/roles";
 import { deleteMessage, listMessages, muteClient, postMessage, saveChatConfig } from "@/modules/chat/service";
 import { makeDb } from "./helpers";
@@ -15,7 +16,7 @@ let n = 0;
 const mk = async (role: Actor["role"], chatRole?: "moderator" | "speaker"): Promise<SessionUser> => {
   const name = `p${++n}`;
   const [u] = await h.db.insert(users).values({ email: `${name}@example.com`, name, role }).returning();
-  if (chatRole) await h.db.insert(chatMembers).values({ userId: u.id, role: chatRole });
+  if (chatRole) await h.db.insert(roomMembers).values({ conversationId: GENERAL_ID, userId: u.id, role: chatRole });
   return { id: u.id, role: u.role, email: u.email, name };
 };
 const client = (u: Actor) => "u" + u.id.replace(/-/g, "");
@@ -39,28 +40,28 @@ beforeEach(() => resetRateLimits());
 
 describe("permisos de moderación", () => {
   it("un miembro no modera y un moderador no nombra", async () => {
-    await expect(banUser(h.db, oyente, otro.id)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(setChatRole(h.db, moderador, otro.id, "speaker")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(banUser(h.db, oyente, GENERAL_ID, otro.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setRoomRole(h.db, moderador, GENERAL_ID, otro.id, "speaker")).rejects.toBeInstanceOf(ForbiddenError);
     const m = await post(otro, "hola");
     await expect(deleteMessage(h.db, oyente, m.id)).rejects.toBeInstanceOf(ForbiddenError);
   });
   it("nadie sanciona a un administrador y solo un administrador sanciona a un moderador", async () => {
-    await expect(banUser(h.db, moderador, admin.id)).rejects.toMatchObject({ code: "chat_protected" });
+    await expect(banUser(h.db, moderador, GENERAL_ID, admin.id)).rejects.toMatchObject({ code: "chat_protected" });
     await expect(muteClient(h.db, locutor, client(admin), 10)).rejects.toMatchObject({ code: "chat_protected" });
-    await expect(banUser(h.db, moderador, moderador2.id)).rejects.toMatchObject({ code: "chat_protected" });
-    await expect(banUser(h.db, moderador, locutor.id)).rejects.toMatchObject({ code: "chat_protected" });
+    await expect(banUser(h.db, moderador, GENERAL_ID, moderador2.id)).rejects.toMatchObject({ code: "chat_protected" });
+    await expect(banUser(h.db, moderador, GENERAL_ID, locutor.id)).rejects.toMatchObject({ code: "chat_protected" });
   });
   it("un moderador expulsado pierde sus poderes hasta que lo readmiten", async () => {
-    await banUser(h.db, admin, moderador2.id);
+    await banUser(h.db, admin, GENERAL_ID, moderador2.id);
     expect((await chatPowers(h.db, moderador2)).canModerate).toBe(false);
     expect((await listSanctioned(h.db, moderador)).map((s) => [s.userId, s.banned])).toContainEqual([moderador2.id, true]);
-    await unbanUser(h.db, admin, moderador2.id);
+    await unbanUser(h.db, admin, GENERAL_ID, moderador2.id);
     expect((await chatPowers(h.db, moderador2)).canModerate).toBe(true);
   });
   it("el administrador nombra y todo queda auditado", async () => {
-    await setChatRole(h.db, admin, otro.id, "speaker");
+    await setRoomRole(h.db, admin, GENERAL_ID, otro.id, "speaker");
     expect((await chatPowers(h.db, otro)).role).toBe("speaker");
-    await setChatRole(h.db, admin, otro.id, null);
+    await setRoomRole(h.db, admin, GENERAL_ID, otro.id, null);
     expect((await chatPowers(h.db, otro)).role).toBe("member");
     expect((await h.db.select().from(auditLogs)).map((a) => a.action)).toEqual(expect.arrayContaining(["chat.ban", "chat.unban", "chat.role"]));
   });

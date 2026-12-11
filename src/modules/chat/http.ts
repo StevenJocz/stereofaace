@@ -5,7 +5,8 @@ import { sameOrigin } from "@/lib/csrf";
 import { rateLimit } from "@/lib/rate-limit";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { getRoom } from "./rooms";
-import { banUser, listSanctioned, setChatRole, unbanUser } from "./moderation";
+import { banUser, listSanctioned, listTeam, setRoomRole, unbanUser, userIdByUsername } from "./moderation";
+import { isRoomRole } from "./roles";
 import { guarded, reply } from "@/modules/studio/http";
 import type { SessionUser } from "@/modules/users/auth";
 import { flagUserGif, listSharedGifs, listUserGifs, removeUserGif, uploadUserGif } from "./user-gifs";
@@ -127,48 +128,61 @@ export function publicRequestPost(db: Db, body: unknown, ip: string, user: Sessi
 const UUID = /^[0-9a-f-]{36}$/i;
 const clientOf = (userId: string) => `u${userId.replace(/-/g, "")}`;
 
-/** GET: personas sancionadas. POST: borrar, silenciar, expulsar, readmitir, nombrar y «solo altavoces». */
+/** GET: sancionados (o el equipo, con ?team=1) de una sala. POST: borrar, silenciar, expulsar, readmitir, nombrar y «solo altavoces». */
 export function chatModerateHandler(db: Db, user: SessionUser | null, request: Request): Promise<Response> {
   return publicGuard(async () => {
     if (!user) return authRequired();
-    if (request.method === "GET") return json({ people: await listSanctioned(db, user) });
+    if (request.method === "GET") {
+      const params = new URL(request.url).searchParams;
+      const room = await roomOf(db, params.get("room"), user);
+      return json({ people: params.has("team") ? await listTeam(db, user, room.id) : await listSanctioned(db, user, room.id) });
+    }
     if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
     const b = asObj(await request.json().catch(() => null));
     if (!b) return json({ error: "Petición no válida." }, 400);
     const bad = () => json({ error: "Datos no válidos." }, 400);
     const author = () => messageAuthor(db, typeof b.messageId === "number" && Number.isInteger(b.messageId) ? b.messageId : -1);
-    const account = async () => {
+    const room = async () => (await roomOf(db, b.room, user)).id;
+    /** Cuenta y sala sobre las que se actúa: las del mensaje, o la sala indicada y un @usuario. */
+    const target = async () => {
+      if (typeof b.username === "string") return { roomId: await room(), userId: await userIdByUsername(db, b.username) };
       const a = await author();
       if (!a.userId) throw new DomainError("not_found", "Ese mensaje no pertenece a una cuenta.");
-      return a.userId;
+      return { roomId: a.roomId, userId: a.userId };
     };
     switch (b.action) {
       case "delete":
         if (typeof b.messageId !== "number") return bad();
         await deleteMessage(db, user, b.messageId);
         break;
-      case "mute":
+      case "mute": {
         if (typeof b.minutes !== "number" || !(b.minutes > 0)) return bad();
-        await muteClient(db, user, (await author()).clientId, b.minutes);
+        const a = await author();
+        await muteClient(db, user, a.clientId, b.minutes, new Date(), a.roomId);
         break;
-      case "ban":
-        await banUser(db, user, await account());
+      }
+      case "ban": {
+        const t = await target();
+        await banUser(db, user, t.roomId, t.userId, { everywhere: b.everywhere === true });
         break;
+      }
       case "unban":
         if (!UUID.test(str(b.userId))) return bad();
-        await unbanUser(db, user, str(b.userId));
+        await unbanUser(db, user, await room(), str(b.userId));
         break;
       case "unmute":
         if (!UUID.test(str(b.userId))) return bad();
-        await muteClient(db, user, clientOf(str(b.userId)), 0);
+        await muteClient(db, user, clientOf(str(b.userId)), 0, new Date(), await room());
         break;
-      case "role":
-        if (b.role !== null && b.role !== "moderator" && b.role !== "speaker") return bad();
-        await setChatRole(db, user, await account(), b.role);
+      case "role": {
+        if (b.role !== null && !isRoomRole(b.role)) return bad();
+        const t = await target();
+        await setRoomRole(db, user, t.roomId, t.userId, b.role);
         break;
+      }
       case "speakersOnly":
         if (typeof b.value !== "boolean") return bad();
-        await setSpeakersOnly(db, user, b.value, (await roomOf(db, b.room, user)).id);
+        await setSpeakersOnly(db, user, b.value, await room());
         break;
       default:
         return bad();

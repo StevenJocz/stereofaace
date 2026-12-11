@@ -1,26 +1,36 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { can, ForbiddenError, type Actor } from "@/lib/rbac";
 import { users } from "@/modules/users/schema";
-import { chatMembers } from "./schema";
+import { GENERAL_ID } from "./conversations";
+import { chatMembers, roomMembers } from "./schema";
 
-export type ChatRole = "admin" | "moderator" | "speaker" | "member";
-export type ChatPowers = { role: ChatRole; canModerate: boolean; canAnnounce: boolean; canManageRoles: boolean; canSpeakRestricted: boolean };
+export type RoomRole = "boss" | "moderator" | "speaker";
+export type ChatRole = "admin" | RoomRole | "member";
+/** `assignable`: los rangos que esta persona puede dar o quitar en la sala. */
+export type ChatPowers = { role: ChatRole; canModerate: boolean; canAnnounce: boolean; assignable: RoomRole[]; canSpeakRestricted: boolean };
 
-/** Qué puede hacer una cuenta en el chat. Los administradores del sitio lo son del chat; el estudio conserva su moderación. */
-export async function chatPowers(db: Db, user: Actor): Promise<ChatPowers> {
-  const [member] = await db.select().from(chatMembers).where(eq(chatMembers.userId, user.id));
-  const role: ChatRole =
-    user.role === "superadmin" || user.role === "admin" ? "admin" : member?.role === "moderator" || member?.role === "speaker" ? member.role : "member";
+export const isRoomRole = (v: unknown): v is RoomRole => v === "boss" || v === "moderator" || v === "speaker";
+const isSiteAdmin = (role: Actor["role"]) => role === "superadmin" || role === "admin";
+
+/**
+ * Qué puede hacer una cuenta en una sala. Los administradores del sitio lo pueden todo en todas; el equipo de una sala
+ * solo en la suya; el personal del estudio conserva su moderación en General, la sala de la radio.
+ */
+export async function chatPowers(db: Db, user: Actor, roomId: string = GENERAL_ID): Promise<ChatPowers> {
+  if (isSiteAdmin(user.role)) return { role: "admin", canModerate: true, canAnnounce: true, assignable: ["boss", "moderator", "speaker"], canSpeakRestricted: true };
+  const [everywhere] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, user.id));
+  const [member] = await db.select({ role: roomMembers.role, bannedAt: roomMembers.bannedAt }).from(roomMembers).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, user.id)));
   // Una expulsión quita todos los poderes (a los administradores no se les expulsa).
-  if (member?.bannedAt && role !== "admin") return { role: "member", canModerate: false, canAnnounce: false, canManageRoles: false, canSpeakRestricted: false };
-  const studio = can(user.role, "studio:update");
+  if (everywhere?.bannedAt || member?.bannedAt) return { role: "member", canModerate: false, canAnnounce: false, assignable: [], canSpeakRestricted: false };
+  const role: ChatRole = isRoomRole(member?.role) ? member.role : "member";
+  const studio = roomId === GENERAL_ID && can(user.role, "studio:update");
   return {
     role,
-    canModerate: role === "admin" || role === "moderator" || studio,
-    canAnnounce: role === "admin" || role === "speaker",
-    canManageRoles: role === "admin",
+    canModerate: role === "boss" || role === "moderator" || studio,
+    canAnnounce: role === "boss" || role === "speaker",
+    assignable: role === "boss" ? ["moderator", "speaker"] : [],
     canSpeakRestricted: role !== "member" || studio,
   };
 }
@@ -32,21 +42,24 @@ export function userIdOfClient(clientId: string): string | null {
 }
 
 /**
- * ¿Puede `actor` silenciar o expulsar a `targetUserId`? Nadie sanciona a un administrador ni a sí mismo; a un moderador
- * o locutor solo un administrador. Sin cuenta detrás (mensajes antiguos), basta con poder moderar.
+ * ¿Puede `actor` silenciar o expulsar a `targetUserId` en esa sala? Nadie sanciona a un administrador ni a sí mismo; a un
+ * jefe solo un administrador; a un moderador (o locutor, en General) un administrador o un jefe. Sin cuenta detrás
+ * (mensajes antiguos), basta con poder moderar.
  */
-export async function assertMaySanction(db: Db, actor: Actor | null, targetUserId: string | null): Promise<void> {
-  const mine = await assertModerator(db, actor);
+export async function assertMaySanction(db: Db, actor: Actor | null, targetUserId: string | null, roomId: string = GENERAL_ID): Promise<void> {
+  const mine = await assertModerator(db, actor, roomId);
   if (!targetUserId) return;
   const [target] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, targetUserId));
   if (!target) return;
-  const theirs = await chatPowers(db, target);
-  const staff = theirs.role === "moderator" || can(target.role, "studio:update");
-  if (target.id === actor!.id || theirs.role === "admin" || (staff && !mine.canManageRoles)) throw new DomainError("chat_protected", "No puedes sancionar a esa persona.");
+  const theirs = await chatPowers(db, target, roomId);
+  const chief = mine.role === "admin" || mine.role === "boss";
+  const staff = theirs.role === "moderator" || (roomId === GENERAL_ID && can(target.role, "studio:update"));
+  if (target.id === actor!.id || theirs.role === "admin" || (theirs.role === "boss" && mine.role !== "admin") || (staff && !chief))
+    throw new DomainError("chat_protected", "No puedes sancionar a esa persona.");
 }
 
-export async function assertModerator(db: Db, actor: Actor | null): Promise<ChatPowers> {
-  const powers = actor ? await chatPowers(db, actor) : null;
+export async function assertModerator(db: Db, actor: Actor | null, roomId: string = GENERAL_ID): Promise<ChatPowers> {
+  const powers = actor ? await chatPowers(db, actor, roomId) : null;
   if (!powers?.canModerate) throw new ForbiddenError("chat:moderate");
   return powers;
 }
