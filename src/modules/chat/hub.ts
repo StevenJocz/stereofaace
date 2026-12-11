@@ -11,7 +11,9 @@ export type HubEvent =
   | { type: "state"; roomId?: string }
   | { type: "me"; clientId: string }
   /** Cambió a quién bloquea esa persona. */
-  | { type: "blocks"; clientId: string };
+  | { type: "blocks"; clientId: string }
+  /** Entró o salió alguien de la sala, o cambió un rango. */
+  | { type: "presence"; roomId: string };
 
 type Listener = (e: HubEvent) => void;
 

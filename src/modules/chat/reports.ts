@@ -40,13 +40,13 @@ async function moderatedRooms(db: Db, actor: Actor): Promise<string[] | null> {
   return ids;
 }
 
-export type MessageReport = { id: string; messageId: number; room: string; nickname: string; body: string | null; reason: string; detail: string | null; at: string };
+export type MessageReport = { id: string; messageId: number; room: string; slug: string | null; nickname: string; body: string | null; reason: string; detail: string | null; at: string };
 
 export async function listMessageReports(db: Db, actor: Actor | null): Promise<MessageReport[]> {
   const rooms = actor ? await moderatedRooms(db, actor) : [];
   if (rooms && rooms.length === 0) throw new ForbiddenError("chat:reports");
   const rows = await db
-    .select({ id: messageReports.id, messageId: messages.seq, room: conversations.title, nickname: messages.nickname, body: messages.body, reason: messageReports.reason, detail: messageReports.detail, at: messageReports.createdAt })
+    .select({ id: messageReports.id, messageId: messages.seq, room: conversations.title, slug: conversations.slug, nickname: messages.nickname, body: messages.body, reason: messageReports.reason, detail: messageReports.detail, at: messageReports.createdAt })
     .from(messageReports)
     .innerJoin(messages, eq(messages.id, messageReports.messageId))
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))

@@ -12,6 +12,7 @@ const NAV = [
   { href: "/#lanzamientos", label: "Lanzamientos" },
   { href: "/#artistas", label: "Artistas" },
   { href: "/programas", label: "Programas" },
+  { href: "/salas", label: "Salas" },
   { href: "/#agenda", label: "Eventos" },
   { href: "/#cultura", label: "Cultura" },
 ];

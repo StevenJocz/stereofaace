@@ -1,13 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import type { SessionUser } from "@/modules/users/auth";
-import { subscribe, type HubEvent } from "./hub";
+import { publish, subscribe, type HubEvent } from "./hub";
 import { viewerOf } from "./http";
 import { getRoom, openRoom } from "./rooms";
 import { DomainError } from "@/lib/errors";
 import { chatPowers, userIdOfClient } from "./roles";
 import { blockedIds } from "./blocks";
-import { join } from "./presence";
+import { countByRoom, join, peopleIn } from "./presence";
 import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
 
@@ -16,6 +16,8 @@ const MAX_PER_IP = 10;
 const MAX_TOTAL = 500;
 /** Tope de mensajes perdidos que se reenvían; con más, se empieza de nuevo por los últimos. */
 const MAX_REPLAY = 1000;
+/** La lista de conectados se reenvía como mucho una vez en este tiempo. */
+const PRESENCE_MS = 5000;
 
 const g = globalThis as unknown as { __sfChatConns?: { total: number; byIp: Map<string, number> } };
 const conns = (g.__sfChatConns ??= { total: 0, byIp: new Map<string, number>() });
@@ -78,13 +80,28 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       // Se recuerda aquí para no consultar la base en cada mensaje por cada persona conectada.
       let enabled = false;
       let blocked = new Set<string>();
+      let peopleAt = 0;
+      let peopleTimer: ReturnType<typeof setTimeout> | undefined;
+      const room = async () => {
+        peopleAt = Date.now();
+        return { people: await peopleIn(db, roomId, q.user?.id ?? null), online: countByRoom().get(roomId) ?? 0 };
+      };
+      const sendPeople = async () => {
+        peopleTimer = undefined;
+        if (!closed) send("presence", await room());
+      };
       const handle = async (e: HubEvent) => {
         if (e.type === "blocks") {
           if (e.clientId === clientId) await hello(true);
           return;
         }
         if (e.type !== "me" && e.roomId !== undefined && e.roomId !== roomId) return;
-        if (e.type === "message") {
+        if (e.type === "presence") {
+          if (peopleTimer) return;
+          const wait = peopleAt + PRESENCE_MS - Date.now();
+          if (wait <= 0) await sendPeople();
+          else peopleTimer = setTimeout(() => enqueue(sendPeople), wait);
+        } else if (e.type === "message") {
           const author = userIdOfClient(e.clientId);
           if (enabled && !(author && blocked.has(author) && e.message.kind !== "announcement")) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
         } else if (e.type === "delete") send("delete", { id: e.id });
@@ -113,7 +130,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;
         const history = config.enabled ? await replay(db, roomId, reset ? undefined : q.after, clientId ?? undefined, q.user?.id) : { messages: [], hasMore: false, reset: false };
-        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: reset || history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
+        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: reset || history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me, ...(await room()) }, "last" in history ? history.last : undefined);
       }
 
       // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
@@ -133,6 +150,8 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         closed = true;
         unsubscribe();
         leave();
+        publish({ type: "presence", roomId });
+        clearTimeout(peopleTimer);
         clearInterval(timers.ping);
         const left = (conns.byIp.get(q.ip) ?? 1) - 1;
         if (left > 0) conns.byIp.set(q.ip, left);
@@ -151,6 +170,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       unsubscribe = subscribe((e) => enqueue(() => handle(e)));
       enqueue(() => hello());
       leave = join(roomId, q.user?.id ?? q.ip, q.user?.id ?? null);
+      publish({ type: "presence", roomId });
       timers.ping = setInterval(() => write(": ping\n\n"), PING_MS);
     },
     cancel() {

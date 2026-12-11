@@ -77,6 +77,7 @@ export async function setRoomRole(db: Db, actor: Actor | null, roomId: string, u
   });
   await recordAudit(db, { userId: actor!.id, action: "chat.role", entity: "chat", entityId: userId, diff: { roomId, role } });
   changed(userId);
+  publish({ type: "presence", roomId });
 }
 
 export type TeamMember = { id: string; nickname: string; username: string | null; role: RoomRole };
