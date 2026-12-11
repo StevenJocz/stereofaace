@@ -2,13 +2,15 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
-import { assertCan, type Actor } from "@/lib/rbac";
+import { assertCan, ForbiddenError, type Actor } from "@/lib/rbac";
+import { users } from "@/modules/users/schema";
+import { chatPowers, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
 import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { GENERAL_ID } from "./conversations";
-import { chatMutes, messages, songRequests } from "./schema";
+import { chatMembers, chatMutes, conversations, messages, songRequests } from "./schema";
 
 const KEY = "chat";
 const MAX_PENDING_PER_CLIENT = 3;
@@ -70,7 +72,31 @@ export async function saveChatConfig(db: Db, actor: Actor | null, cfg: ChatConfi
     .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedBy: actor.id } });
 }
 
+/** Poderes de la cuenta que escribe (leídos en el servidor), o nulo si no es una cuenta. */
+async function accountOf(db: Db, userId: string | null | undefined): Promise<{ id: string; powers: ChatPowers } | null> {
+  if (!userId) return null;
+  const [u] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, userId));
+  return u ? { id: u.id, powers: await chatPowers(db, u) } : null;
+}
+
+const badge = (p: ChatPowers | undefined): Exclude<ChatRole, "member"> | null => (p && p.role !== "member" ? p.role : null);
+
+export async function getSpeakersOnly(db: Db): Promise<boolean> {
+  const [c] = await db.select({ v: conversations.speakersOnly }).from(conversations).where(eq(conversations.id, GENERAL_ID));
+  return c?.v ?? false;
+}
+
+export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolean): Promise<void> {
+  if (!actor || !(await chatPowers(db, actor)).canModerate) throw new ForbiddenError("chat:moderate");
+  await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, GENERAL_ID));
+}
+
 async function assertNotMuted(db: Db, clientId: string, now: Date) {
+  const userId = userIdOfClient(clientId);
+  if (userId) {
+    const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, userId));
+    if (member?.bannedAt) throw new DomainError("chat_banned", "Te expulsaron del chat.");
+  }
   const [m] = await db.select().from(chatMutes).where(eq(chatMutes.clientId, clientId));
   if (m && m.until.getTime() > now.getTime()) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
 }
@@ -97,12 +123,12 @@ export async function chatIdentity(db: Db, user: { id: string; name: string }): 
 
 /* ───────────── Mensajes ───────────── */
 
-export type PublicMessage = { id: number; kind: "message" | "request"; nickname: string; verified: boolean; body: string | null; artist: string | null; note: string | null; gif: string | null; at: string; mine: boolean };
+export type PublicMessage = { id: number; kind: "message" | "request" | "announcement"; role: Exclude<ChatRole, "member"> | null; nickname: string; verified: boolean; body: string | null; artist: string | null; note: string | null; gif: string | null; at: string; mine: boolean };
 export type AdminMessage = PublicMessage & { clientId: string };
 
 export async function postMessage(
   db: Db,
-  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean },
+  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean; announce?: boolean },
   now: Date = new Date(),
 ): Promise<PublicMessage> {
   const cfg = await getChatConfig(db);
@@ -110,9 +136,12 @@ export async function postMessage(
   const v = validateMessage(input);
   if (v.gif?.startsWith("u:") && !(await gifUsable(db, v.gif))) throw new DomainError("bad_gif", "Ese GIF ya no está disponible.");
   await assertNotMuted(db, input.clientId, now);
+  const account = await accountOf(db, input.userId);
+  if (input.announce && !account?.powers.canAnnounce) throw new DomainError("chat_forbidden", "No puedes publicar anuncios.");
+  if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
   const [row] = await db
     .insert(messages)
-    .values({ conversationId: GENERAL_ID, authorId: input.userId, clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
+    .values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
     .returning();
   return toPublic(row, true);
 }
@@ -120,7 +149,8 @@ export async function postMessage(
 type MessageRow = typeof messages.$inferSelect;
 const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   id: r.seq,
-  kind: r.kind === "request" ? "request" : "message",
+  kind: r.kind === "request" || r.kind === "announcement" ? r.kind : "message",
+  role: r.authorRole === "admin" || r.authorRole === "moderator" || r.authorRole === "speaker" ? r.authorRole : null,
   nickname: r.nickname,
   verified: r.verified,
   body: r.body,
@@ -211,9 +241,10 @@ export async function createRequest(
     .insert(songRequests)
     .values({ clientId: input.clientId, nickname: v.nickname, title: v.title, artist: v.artist || null, note: v.note || null, createdAt: now })
     .returning({ id: songRequests.id });
-  // Tarjeta en el chat: «Fulano pidió Título — Artista» (solo si el chat está abierto).
-  if (cfg.enabled) {
-    await db.insert(messages).values({ conversationId: GENERAL_ID, clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now });
+  // Tarjeta en el chat: «Fulano pidió Título — Artista» (solo si el chat está abierto y esa persona puede escribir ahora).
+  const account = await accountOf(db, userIdOfClient(input.clientId));
+  if (cfg.enabled && (account?.powers.canSpeakRestricted || !(await getSpeakersOnly(db)))) {
+    await db.insert(messages).values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now });
   }
   return { id: row.id, duplicate: false };
 }
