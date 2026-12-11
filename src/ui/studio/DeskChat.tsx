@@ -54,10 +54,6 @@ function Switches({ config, onChange }: { config: ChatConfig | null; onChange: (
   return (
     <div className="mb-3 grid gap-1.5">
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={config.enabled} onChange={(e) => onChange({ ...config, enabled: e.target.checked })} />
-        <span className="text-[0.88rem]">Chat abierto al público</span>
-      </label>
-      <label className="flex items-center gap-2">
         <input type="checkbox" checked={config.requestsEnabled} onChange={(e) => onChange({ ...config, requestsEnabled: e.target.checked })} />
         <span className="text-[0.88rem]">Pedidos de canciones abiertos</span>
       </label>

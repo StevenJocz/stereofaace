@@ -4,6 +4,7 @@ import type { DbHandle } from "@/lib/db";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { users } from "@/db/schema";
 import { CHAT_GIFS } from "@/modules/chat/gifs";
+import { messages } from "@/modules/chat/schema";
 import {
   createRequest,
   deleteMessage,
@@ -59,8 +60,8 @@ describe("validateMessage", () => {
 });
 
 describe("configuración", () => {
-  it("el chat y los pedidos arrancan apagados hasta que el equipo los activa", async () => {
-    expect(await getChatConfig(h.db)).toEqual({ enabled: false, requestsEnabled: false });
+  it("el chat siempre está abierto; solo los pedidos arrancan apagados hasta que el equipo los activa", async () => {
+    expect(await getChatConfig(h.db)).toEqual({ enabled: true, requestsEnabled: false });
   });
   it("solo quien usa el estudio puede cambiarla", async () => {
     await expect(saveChatConfig(h.db, redactor, { enabled: true, requestsEnabled: true })).rejects.toBeInstanceOf(ForbiddenError);
@@ -87,9 +88,10 @@ describe("mensajes", () => {
     expect((await listMessages(h.db, { after: next.last })).messages).toEqual([]);
   });
 
-  it("apagado, no se puede escribir", async () => {
+  it("el chat no depende del estudio: aunque se guarde «apagado», se puede escribir", async () => {
     await saveChatConfig(h.db, editor, { enabled: false, requestsEnabled: true });
-    await expect(postMessage(h.db, { clientId: "c1", nickname: "Ana", text: "hola" })).rejects.toMatchObject({ code: "chat_off" });
+    expect((await getChatConfig(h.db)).enabled).toBe(true);
+    await expect(postMessage(h.db, { clientId: "c1", nickname: "Ana", text: "hola" })).resolves.toMatchObject({ body: "hola" });
     await saveChatConfig(h.db, editor, { enabled: true, requestsEnabled: true });
   });
 
@@ -118,38 +120,22 @@ describe("mensajes", () => {
   });
 });
 
-describe("los pedidos aparecen en el chat como tarjeta", () => {
-  it("un pedido nuevo publica un mensaje de tipo pedido con título y artista", async () => {
-    await createRequest(h.db, { clientId: "t1", nickname: "Steven", title: "Strobe", artist: "deadmau5" });
-    const list = await listMessages(h.db, {});
-    const card = list.messages.at(-1)!;
-    expect(card).toMatchObject({ kind: "request", nickname: "Steven", body: "Strobe", artist: "deadmau5", gif: null });
-  });
-
-  it("sin artista la tarjeta lleva solo el título", async () => {
-    await createRequest(h.db, { clientId: "t2", nickname: "Ana", title: "Opus" });
-    expect((await listMessages(h.db, {})).messages.at(-1)).toMatchObject({ kind: "request", body: "Opus", artist: null });
-  });
-
-  it("un pedido repetido no vuelve a publicarse", async () => {
-    const before = (await listMessages(h.db, {})).messages.length;
-    await createRequest(h.db, { clientId: "t1", nickname: "Steven", title: " strobe ", artist: "DEADMAU5" });
-    expect((await listMessages(h.db, {})).messages.length).toBe(before);
-  });
-
-  it("con el chat apagado el pedido se registra pero no se publica en el chat", async () => {
-    await saveChatConfig(h.db, editor, { enabled: false, requestsEnabled: true });
+describe("los pedidos de canciones solo le llegan al DJ, no a las salas", () => {
+  it("un pedido nuevo se registra para el DJ pero no publica nada en la sala", async () => {
     const before = (await listMessagesAdmin(h.db, editor, {})).messages.length;
-    await createRequest(h.db, { clientId: "t3", nickname: "Eli", title: "Silencio" });
+    await createRequest(h.db, { clientId: "t1", nickname: "Steven", title: "Strobe", artist: "deadmau5" });
     expect((await listMessagesAdmin(h.db, editor, {})).messages.length).toBe(before);
-    expect((await listRequestsPublic(h.db, {})).some((r) => r.title === "Silencio")).toBe(true);
-    await saveChatConfig(h.db, editor, { enabled: true, requestsEnabled: true });
+    expect((await listRequestsAdmin(h.db, editor, { status: "pending" })).some((r) => r.title === "Strobe" && r.artist === "deadmau5")).toBe(true);
   });
 
-  it("el pedido puede llevar un comentario corto que sale en la tarjeta, en la lista pública y en la del DJ", async () => {
+  it("los pedidos antiguos que quedaron como mensajes tampoco se ven en la sala", async () => {
+    await h.db.insert(messages).values({ conversationId: "00000000-0000-4000-8000-000000000001", clientId: "viejo", nickname: "Eli", kind: "request", body: "Cancion vieja" });
+    expect((await listMessages(h.db, {})).messages.some((m) => m.body === "Cancion vieja")).toBe(false);
+    expect((await listMessagesAdmin(h.db, editor, {})).messages.some((m) => m.body === "Cancion vieja")).toBe(false);
+  });
+
+  it("el pedido puede llevar un comentario corto que sale en la lista pública y en la del DJ", async () => {
     await createRequest(h.db, { clientId: "t5", nickname: "Gus", title: "Innerbloom", artist: "RÜFÜS DU SOL", note: "para mi novia, es nuestro aniversario" });
-    const card = (await listMessages(h.db, {})).messages.at(-1)!;
-    expect(card).toMatchObject({ kind: "request", body: "Innerbloom", artist: "RÜFÜS DU SOL", note: "para mi novia, es nuestro aniversario" });
     expect((await listRequestsPublic(h.db, {})).find((r) => r.title === "Innerbloom")?.note).toBe("para mi novia, es nuestro aniversario");
     expect((await listRequestsAdmin(h.db, editor, { status: "pending" })).find((r) => r.title === "Innerbloom")?.note).toBe("para mi novia, es nuestro aniversario");
   });

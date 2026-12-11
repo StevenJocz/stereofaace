@@ -97,10 +97,10 @@ describe("chat público", () => {
     expect((await publicChatPost(h.db, { text: "x" }, "3.3.3.3", await person("Ultima"))).status).toBe(429);
   });
 
-  it("apagado responde 403 con el motivo", async () => {
+  it("guardar el chat como apagado no lo cierra: no depende del estudio", async () => {
     await saveChatConfig(h.db, editor, { enabled: false, requestsEnabled: true });
-    const off = await publicChatPost(h.db, { text: "hola" }, "4.4.4.4", await person("Gus"));
-    expect(off.status).toBe(403);
+    const on = await publicChatPost(h.db, { text: "hola" }, "4.4.4.4", await person("Gus"));
+    expect(on.status).toBe(201);
     await saveChatConfig(h.db, editor, { enabled: true, requestsEnabled: true });
   });
 
@@ -128,12 +128,12 @@ describe("pedidos públicos", () => {
     const anon = await (await publicRequestsGet(h.db, { user: null })).json();
     expect(anon.requests[0]).toMatchObject({ title: "Strobe", mine: false });
   });
-  it("el comentario corto llega al pedido y a la tarjeta del chat", async () => {
+  it("el comentario corto llega al pedido y la sala no recibe ninguna tarjeta", async () => {
     const jo = await person("Jose");
     const r = await publicRequestPost(h.db, { title: "Innerbloom", artist: "RÜFÜS DU SOL", note: "para mi novia" }, "8.8.8.8", jo);
     expect(r.status).toBe(201);
     const j = await (await publicChatGet(h.db, { after: null, user: jo })).json();
-    expect(j.messages.at(-1)).toMatchObject({ kind: "request", body: "Innerbloom", note: "para mi novia", mine: true });
+    expect(j.messages.some((m: { kind: string }) => m.kind === "request")).toBe(false);
     const bad = await publicRequestPost(h.db, { title: "Otra", note: "x".repeat(101) }, "8.8.8.8", await person("Kai"));
     expect(bad.status).toBe(400);
   });

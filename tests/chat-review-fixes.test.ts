@@ -43,8 +43,8 @@ describe("sanciones", () => {
   });
 });
 
-describe("encender el chat con el panel abierto", () => {
-  it("entrega el historial sin tener que cerrar y abrir", async () => {
+describe("el chat no depende del estudio", () => {
+  it("entrega el historial al conectar aunque se haya guardado «apagado»", async () => {
     await postMessage(h.db, { clientId: "c1", nickname: "Ana", text: "de antes" });
     await saveChatConfig(h.db, admin, { enabled: false, requestsEnabled: true });
     const abort = new AbortController();
@@ -52,16 +52,10 @@ describe("encender el chat con el panel abierto", () => {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let text = "";
-    const until = async (found: () => boolean) => {
-      while (!found()) {
-        const chunk = await Promise.race([reader.read(), new Promise<never>((_, no) => setTimeout(() => no(new Error("sin historial")), 3000))]);
-        text += decoder.decode(chunk.value);
-      }
-    };
-    await until(() => text.includes("event: hello"));
-    expect(text).not.toContain("de antes");
-    await saveChatConfig(h.db, admin, { enabled: true, requestsEnabled: true });
-    await until(() => text.includes("de antes"));
+    while (!text.includes("de antes")) {
+      const chunk = await Promise.race([reader.read(), new Promise<never>((_, no) => setTimeout(() => no(new Error("sin historial")), 3000))]);
+      text += decoder.decode(chunk.value);
+    }
     abort.abort();
   });
 });

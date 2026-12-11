@@ -55,9 +55,9 @@ describe("cada sala por separado", () => {
     await setSpeakersOnly(h.db, admin, false, INDIE);
   });
 
-  it("los pedidos de canción siguen yendo a General", async () => {
+  it("los pedidos de canción no aparecen en ninguna sala, solo le llegan al DJ", async () => {
     await createRequest(h.db, { clientId: "p1", nickname: "Pide", title: "Tema" });
-    expect((await listMessages(h.db, {})).messages.map((m) => m.kind)).toEqual(["request"]);
+    expect((await listMessages(h.db, {})).messages.map((m) => m.kind)).not.toContain("request");
   });
 
   it("el flujo de una sala no recibe nada de otra, y borrar avisa en la sala del mensaje", async () => {
