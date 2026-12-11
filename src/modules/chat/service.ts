@@ -96,7 +96,7 @@ export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolea
   publish({ type: "state" });
 }
 
-async function assertNotMuted(db: Db, clientId: string, now: Date) {
+export async function assertNotMuted(db: Db, clientId: string, now: Date) {
   const userId = userIdOfClient(clientId);
   if (userId) {
     const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, userId));
@@ -214,6 +214,7 @@ export async function muteClient(db: Db, actor: Actor | null, clientId: string, 
   await assertModerator(db, actor);
   if (!clientId || clientId.length > 80) throw new DomainError("bad_client", "Identificador no válido.");
   if (minutes <= 0) {
+    if (userIdOfClient(clientId) === actor!.id) throw new DomainError("chat_protected", "No puedes levantar tu propia sanción.");
     await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
     await recordAudit(db, { userId: actor!.id, action: "chat.unmute", entity: "chat", entityId: clientId });
     publish({ type: "me", clientId });

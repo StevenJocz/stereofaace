@@ -62,24 +62,33 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       const send = (event: string, data: unknown, id?: number) => write(`${id === undefined ? "" : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
       let clientId: string | null = null;
+      // Se recuerda aquí para no consultar la base en cada mensaje por cada persona conectada.
+      let enabled = false;
       const handle = async (e: HubEvent) => {
         if (e.type === "message") {
-          if ((await getChatConfig(db)).enabled) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
+          if (enabled) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
         } else if (e.type === "delete") send("delete", { id: e.id });
-        else if (e.type === "state") send("state", { config: await getChatConfig(db), speakersOnly: await getSpeakersOnly(db) });
-        else if (e.clientId === clientId) {
+        else if (e.type === "state") {
+          const config = await getChatConfig(db);
+          const reopened = config.enabled && !enabled;
+          enabled = config.enabled;
+          send("state", { config, speakersOnly: await getSpeakersOnly(db) });
+          // Al encenderse el chat, quien ya estaba esperando recibe el historial.
+          if (reopened) await hello();
+        } else if (e.clientId === clientId) {
           const state = await meOf(db, q.user);
           send("me", { viewer: state.viewer, me: state.me });
         }
       };
 
-      const hello = async () => {
+      async function hello() {
         const state = await meOf(db, q.user);
         clientId = state.clientId;
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db), listRemoved(db)]);
+        enabled = config.enabled;
         const history = config.enabled ? await replay(db, q.after, clientId ?? undefined) : { messages: [], hasMore: false, reset: false };
         send("hello", { messages: history.messages, hasMore: history.hasMore, reset: history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me }, "last" in history ? history.last : undefined);
-      };
+      }
 
       // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
       let queue: Promise<void> = Promise.resolve();
