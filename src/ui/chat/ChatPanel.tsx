@@ -7,7 +7,7 @@ import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { ModBar } from "./MessageMenu";
 import { AsLine, AuthGate } from "./parts";
-import { useChatStream } from "./useChatStream";
+import { useChatStream, type Notice } from "./useChatStream";
 
 const POLL_MS = 3500;
 
@@ -23,7 +23,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
     setOwnTab(t);
     onTabChange?.(t);
   };
-  const { config, speakersOnly, viewer, me, messages, hasMore, loadOlder, addLocal } = useChatStream(open);
+  const { config, speakersOnly, viewer, me, messages, hasMore, notices, loadOlder, addLocal } = useChatStream(open);
   const [requests, setRequests] = useState<PublicRequest[]>([]);
 
   // Pedidos: sondeo suave solo con su pestaña a la vista (los mensajes llegan en vivo).
@@ -72,7 +72,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
         </button>
       </header>
       {tab === "chat" ? (
-        <ChatTab config={config} viewer={viewer} me={me} speakersOnly={speakersOnly} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={addLocal} />
+        <ChatTab notices={notices} config={config} viewer={viewer} me={me} speakersOnly={speakersOnly} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={addLocal} />
       ) : (
         <RequestsTab config={config} viewer={viewer} requests={requests} onCreated={() => void 0} />
       )}
@@ -80,14 +80,14 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
   );
 }
 
-function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, messages, onSent }: { config: ChatConfig | null; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
+function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, messages, notices, onSent }: { notices: Notice[]; config: ChatConfig | null; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
   if (config && !config.enabled) {
     return <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>;
   }
   return (
     <>
       {me?.canModerate && <ModBar speakersOnly={speakersOnly} />}
-      <MessageList messages={messages} me={me} hasMore={hasMore} loadOlder={loadOlder} />
+      <MessageList messages={messages} me={me} hasMore={hasMore} loadOlder={loadOlder} notices={notices} />
       <Composer viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={onSent} />
     </>
   );

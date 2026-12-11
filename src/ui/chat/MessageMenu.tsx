@@ -39,9 +39,7 @@ export function MessageMenu({ message, me }: { message: PublicMessage; me: Me })
             <>
               {me.canModerate && (
                 <>
-              {item("Silenciar 10 min", { action: "mute", minutes: 10 })}
-              {item("Silenciar 1 h", { action: "mute", minutes: 60 })}
-              {item("Silenciar 24 h", { action: "mute", minutes: 1440 })}
+              {item("Silenciar 1 hora", { action: "mute", minutes: 60 }, `¿Silenciar a ${message.nickname} por 1 hora? Se silencia su conexión, así que recargar la página no sirve para volver a escribir.`)}
               {item("Expulsar", { action: "ban" }, `¿Expulsar a ${message.nickname} del chat? No podrá escribir hasta que lo readmitan.`)}
               {me.role === "admin" && item("Expulsar de todas las salas", { action: "ban", everywhere: true }, `¿Expulsar a ${message.nickname} de todas las salas?`)}
                 </>

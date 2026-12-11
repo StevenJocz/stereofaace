@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { gifByKey } from "@/modules/chat/gifs";
 import type { PublicMessage } from "@/modules/chat/service";
 import type { Me } from "./chat-client";
+import type { Notice } from "./useChatStream";
+import { AttachmentView } from "./Attachments";
 import { withEmoticons } from "./emojis";
 import { MessageMenu, ROLE_LABEL } from "./MessageMenu";
 import { Check } from "./parts";
@@ -18,8 +20,15 @@ const gifView = (key: string | null): { src: string; label: string } | null => {
 };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Bogota", hour12: false });
 
+/** Mensajes seguidos de la misma persona (hasta 5 min): se agrupan como en WhatsApp. */
+function sameAuthor(prev: PublicMessage | undefined, m: PublicMessage): boolean {
+  return Boolean(prev && prev.kind === "message" && m.kind === "message" && prev.nickname === m.nickname && prev.mine === m.mine && prev.guest === m.guest && Date.parse(m.at) - Date.parse(prev.at) < 5 * 60_000);
+}
+
 function Nick({ m, onPerson }: { m: PublicMessage; onPerson?: (m: PublicMessage) => void }) {
-  const className = m.role ? `chat-nick role-${m.role}` : "chat-nick";
+  const className = m.role ? `chat-nick role-${m.role}` : m.guest ? "chat-nick chat-nick-guest" : "chat-nick";
+  // Sin rango ni invitado: un tono propio por persona, estable, como los nombres de un grupo de WhatsApp.
+  const tone = m.role || m.guest ? undefined : { color: `hsl(${[...m.nickname].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 72% 68%)` };
   const content = (
     <>
       {m.nickname}
@@ -27,16 +36,29 @@ function Nick({ m, onPerson }: { m: PublicMessage; onPerson?: (m: PublicMessage)
     </>
   );
   return onPerson ? (
-    <button type="button" className={className} onClick={() => onPerson(m)}>
+    <button type="button" className={className} style={tone} onClick={() => onPerson(m)}>
       {content}
     </button>
   ) : (
-    <span className={className}>{content}</span>
+    <span className={className} style={tone}>{content}</span>
   );
 }
 
 /** Mensajes de una sala. Con `onPerson`, el nombre y el avatar abren la ficha de quien escribe. */
-export function MessageList({ messages, me, hasMore, loadOlder, onPerson }: { messages: PublicMessage[]; me: Me | null; hasMore: boolean; loadOlder: () => Promise<void>; onPerson?: (m: PublicMessage) => void }) {
+function Welcome({ name, room }: { name: string; room: string }) {
+  return (
+    <p className="chat-welcome" role="status">
+      <span className="chat-welcome-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 9v6h4l5 4V5L7 9H3Zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Zm-2.5-8.2v2.1a7 7 0 0 1 0 12.2v2.1a9 9 0 0 0 0-16.4Z" /></svg>
+      </span>
+      <span>
+        Bienvenido/a <strong>{name}</strong> a la sala <strong>{room}</strong>.
+      </span>
+    </p>
+  );
+}
+
+export function MessageList({ messages, me, hasMore, loadOlder, onPerson, notices = [], roomTitle = "General" }: { messages: PublicMessage[]; me: Me | null; hasMore: boolean; loadOlder: () => Promise<void>; onPerson?: (m: PublicMessage) => void; notices?: Notice[]; roomTitle?: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastId = useRef(0);
@@ -49,7 +71,7 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson }: { me
     lastId.current = last?.id ?? 0;
     if (sentByMe) stick.current = true;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, notices]);
 
   return (
     <div
@@ -80,7 +102,8 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson }: { me
           Cargar anteriores
         </button>
       )}
-      {messages.map((m) =>
+      {notices.filter((n) => messages.length === 0 || n.afterId < messages[0].id).map((n) => <Welcome key={`w${n.key}`} name={n.name} room={roomTitle} />)}
+      {messages.map((m, i) => [
         m.kind === "request" ? (
           <div key={m.id} className="chat-request-card" data-mine={m.mine}>
             <span className="chat-request-disc" aria-hidden="true">
@@ -102,25 +125,38 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson }: { me
             {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
           </div>
         ) : (
-        <div key={m.id} className={m.kind === "announcement" ? "chat-msg chat-announcement" : "chat-msg"} data-mine={m.mine}>
-          {m.kind === "announcement" && <p className="chat-announcement-label">Anuncio</p>}
-          {onPerson && (
-            <button type="button" className={m.role ? `chat-avatar role-${m.role}` : "chat-avatar"} onClick={() => onPerson(m)} aria-label={`Ver la ficha de ${m.nickname}`}>
+        <div key={m.id} className={`${m.kind === "announcement" ? "chat-msg chat-announcement" : "chat-msg"}${sameAuthor(messages[i - 1], m) ? " is-follow" : ""}`} data-mine={m.mine}>
+          {onPerson && !m.mine && (
+            <button type="button" className={m.role ? `chat-avatar role-${m.role}` : m.guest ? "chat-avatar chat-avatar-guest" : "chat-avatar"} onClick={() => onPerson(m)} aria-label={`Ver la ficha de ${m.nickname}`}>
               {m.nickname.replace(/^@/, "").slice(0, 2).toUpperCase()}
             </button>
           )}
-          <Nick m={m} onPerson={onPerson} />
-          {m.role && <span className={`chat-role role-${m.role}`}>{ROLE_LABEL[m.role]}</span>}
-          <time className="mono muted text-[0.6rem]">{hhmm(m.at)}</time>
-          {m.body && <p className="chat-body">{withEmoticons(m.body)}</p>}
-          {gifView(m.gif) && (
-            // eslint-disable-next-line @next/next/no-img-element -- GIF de la bandeja (/public) o propio de alguien (servido por /s)
-            <img src={gifView(m.gif)!.src} alt={gifView(m.gif)!.label} className="chat-gif" width={96} height={96} loading="lazy" />
-          )}
-          {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
+          <div className={m.attachment?.startsWith("sticker:") ? "chat-bubble is-sticker" : "chat-bubble"} style={m.style ? { background: m.style.bubble, color: m.style.text } : undefined}>
+            {m.kind === "announcement" && <p className="chat-announcement-label">Anuncio</p>}
+            {!m.mine && (
+              <div className="chat-bubble-head">
+                <Nick m={m} onPerson={onPerson} />
+                {m.role && <span className={`chat-role role-${m.role}`}>{ROLE_LABEL[m.role]}</span>}
+                {m.guest && <span className="chat-guest-tag">Invitado</span>}
+              </div>
+            )}
+            {m.body && <p className="chat-body">{withEmoticons(m.body)}</p>}
+            {gifView(m.gif) && (
+              // eslint-disable-next-line @next/next/no-img-element -- GIF de la bandeja (/public) o propio de alguien (servido por /s)
+              <img src={gifView(m.gif)!.src} alt={gifView(m.gif)!.label} className="chat-gif" width={96} height={96} loading="lazy" />
+            )}
+            <AttachmentView attachment={m.attachment} />
+            <div className="chat-bubble-foot">
+              {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
+              <time className="mono">{hhmm(m.at)}</time>
+            </div>
+          </div>
         </div>
         ),
-      )}
+        ...notices
+          .filter((n) => n.afterId >= m.id && (i === messages.length - 1 || n.afterId < messages[i + 1].id))
+          .map((n) => <Welcome key={`w${n.key}`} name={n.name} room={roomTitle} />),
+      ])}
     </div>
   );
 }

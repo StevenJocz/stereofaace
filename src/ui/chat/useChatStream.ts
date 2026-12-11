@@ -7,6 +7,9 @@ import { applyHello, mergeMessages, type ChatConfig, type Me, type MessagesRespo
 
 type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null; people: Person[]; online: number };
 
+/** Aviso de la sala que no se guarda (bienvenida): queda tras el último mensaje visto al llegar. */
+export type Notice = { key: number; name: string; afterId: number };
+
 const RETRY_MS = 15_000;
 
 /** Conexión en vivo con la sala; solo existe mientras el panel está abierto. */
@@ -18,8 +21,12 @@ export function useChatStream(open: boolean, room = "general") {
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [gone, setGone] = useState(false);
+  const [full, setFull] = useState(false);
   const [presence, setPresence] = useState<{ people: Person[]; online: number }>({ people: [], online: 0 });
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [camerasTick, setCamerasTick] = useState(0);
   const lastRef = useRef<number | undefined>(undefined);
+  const noticeSeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +52,15 @@ export function useChatStream(open: boolean, room = "general") {
         if (first) setHasMore(d.hasMore);
         setMessages((cur) => applyHello(d.reset ? [] : cur, d.messages, d.removed));
       });
+      // Sala con 100 personas: no se reintenta en bucle; se avisa y se puede volver a probar.
+      on("full", () => {
+        alive = false;
+        source?.close();
+        setFull(true);
+      });
+      on("cameras", () => setCamerasTick((n) => n + 1));
       on<{ people: Person[]; online: number }>("presence", setPresence);
+      on<{ name: string }>("welcome", ({ name }) => setNotices((cur) => [...cur, { key: ++noticeSeq.current, name, afterId: lastRef.current ?? 0 }].slice(-30)));
       on<PublicMessage>("message", (m) => {
         seen(m.id);
         setMessages((cur) => mergeMessages(cur, [m]));
@@ -90,5 +105,5 @@ export function useChatStream(open: boolean, room = "general") {
 
   const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
 
-  return { config, speakersOnly, viewer, me, messages, hasMore, gone, ...presence, loadOlder, addLocal };
+  return { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, ...presence, loadOlder, addLocal };
 }

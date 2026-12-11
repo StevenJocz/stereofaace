@@ -19,7 +19,7 @@ export type Me = ChatPowers & { blocked: "banned" | "muted" | null };
 
 export type ChatConfig = { enabled: boolean; requestsEnabled: boolean };
 /** Quién mira: ¿tiene cuenta? y, si puede escribir, con qué apodo (su @usuario). `nickname: null` con cuenta = suspendida del chat. */
-export type Viewer = { signedIn: boolean; nickname: string | null };
+export type Viewer = { signedIn: boolean; nickname: string | null; guest?: boolean; style?: { text: string; bubble: string } | null };
 export type MessagesResponse = { config: ChatConfig; messages: PublicMessage[]; last: number; hasMore: boolean; viewer: Viewer };
 export type RequestsResponse = { config: ChatConfig; requests: PublicRequest[]; viewer: Viewer };
 
