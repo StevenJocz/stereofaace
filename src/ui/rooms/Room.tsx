@@ -1,227 +1,209 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import type { MessageReport } from "@/modules/chat/reports";
-import type { TeamMember } from "@/modules/chat/moderation";
+import type { Person } from "@/modules/chat/presence";
 import type { Room } from "@/modules/chat/rooms";
-import { postJson } from "@/ui/chat/chat-client";
 import { Composer } from "@/ui/chat/Composer";
 import { MessageList } from "@/ui/chat/MessageList";
 import { ModBar, ROLE_LABEL } from "@/ui/chat/MessageMenu";
 import { useChatStream } from "@/ui/chat/useChatStream";
 import { Avatar } from "./Avatar";
 import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
+import { useLobby } from "./Shell";
 import { Stories } from "./Stories";
+import { STATUS_LABEL, StatusPicker, usePresenceStatus } from "./Status";
+import { CameraRequests, FloatingCameras, useCameras } from "./Cameras";
 
 export function RoomView({ room }: { room: Room }) {
-  const { config, speakersOnly, viewer, me, messages, hasMore, gone, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
+  const { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
+  const cameras = useCameras(room.slug, Boolean(viewer?.signedIn && !viewer.guest), camerasTick);
   const [person, setPerson] = useState<SheetTarget | null>(null);
   const [info, setInfo] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<"users" | "friends" | "rooms">("users");
+  const lobby = useLobby();
+  const [infoOpen, setInfoOpen] = useState<string | null>(null);
 
+  const presence = usePresenceStatus(room.slug, Boolean(viewer?.signedIn && !viewer.guest));
+  // Solo cuentas piden cámara, y no la propia (el servidor lo vuelve a validar).
+  const askCamera = viewer?.signedIn && !viewer.guest ? (username: string) => void cameras.act({ action: "request", username }) : undefined;
+
+  if (full)
+    return (
+      <p className="salas-section" role="status">
+        Esta sala está llena (100 personas). <button type="button" className="btn !px-3 !py-1" onClick={() => window.location.reload()}>Volver a intentar</button> o <Link href="/salas">elige otra sala</Link>.
+      </p>
+    );
   if (gone) return <p className="salas-section" role="status">Esta sala ya no está disponible.</p>;
-
-  const invite = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      window.prompt("Copia el enlace de la sala:", window.location.href);
-    }
-  };
 
   return (
     <div className="salas-room" data-info={info}>
       <div className="salas-chat">
         <header className="salas-head">
           <div className="min-w-0">
-            <p className="mono text-accent-ink">
-              {room.frequency}
-              {online > 0 && ` · ${online} en línea`}
-            </p>
             <h1 className="display-wide truncate">{room.title}</h1>
           </div>
           <div className="flex gap-2">
-            <button type="button" className="btn !px-3 !py-1" onClick={() => void invite()}>
-              {copied ? "Enlace copiado" : "Invitar"}
-            </button>
+            {viewer?.signedIn && !viewer.guest && <StatusPicker value={presence.status} onChange={presence.setStatus} />}
+            {viewer?.signedIn && !viewer.guest && (
+              <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} title="Permite que te pidan ver tu cámara. El video aún no está conectado." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
+                {cameras.state.on ? "Apagar mi cámara" : "Encender mi cámara"}
+              </button>
+            )}
             <button type="button" className="btn salas-info-toggle !px-3 !py-1" aria-expanded={info} onClick={() => setInfo(!info)}>
               {info ? "Chat" : "Sala"}
             </button>
           </div>
         </header>
         <Stories slug={room.slug} />
-        {room.rules && (
-          <p className="salas-pin">
-            <span className="mono text-accent-ink">Fijado</span> {room.rules}
-          </p>
-        )}
+        <CameraRequests cameras={cameras} />
+        <FloatingCameras cameras={cameras} />
+        <Ticker rules={room.rules} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
         {config && !config.enabled ? (
           <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>
         ) : (
           <>
             {me?.canModerate && <ModBar speakersOnly={speakersOnly} room={room.slug} />}
             <MessageList
-              messages={messages}
+              notices={notices}
+              roomTitle={room.title}
+              // Los anuncios van en la cinta de arriba, no en la conversación.
+              messages={messages.filter((m) => m.kind !== "announcement")}
               me={me}
               hasMore={hasMore}
               loadOlder={loadOlder}
-              onPerson={(m) => setPerson({ messageId: m.id, nickname: m.nickname, role: m.role, mine: m.mine })}
+              onPerson={(m) => setPerson({ messageId: m.id, nickname: m.nickname, role: m.role, mine: m.mine, guest: m.guest })}
             />
             <Composer room={room.slug} viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={addLocal} placeholder={`Escribe en ${room.title}…`} />
           </>
         )}
       </div>
 
-      <aside className="salas-side" aria-label="Sobre la sala">
-        {room.description && (
-          <>
-            <h2 className="mono muted">Sobre la sala</h2>
-            <p>{room.description}</p>
-          </>
-        )}
-        <h2 className="mono muted">En línea</h2>
-        {people.length === 0 && <p className="muted">Nadie visible todavía.</p>}
-        <ul className="salas-people">
-          {people.map((p, i) => {
-            const content = (
-              <>
-                <Avatar nickname={p.nickname} url={p.avatarUrl} role={p.role} />
-                <span className="min-w-0">
-                  <span className={p.role ? `salas-name role-${p.role}` : "salas-name"}>{p.nickname}</span>
-                  {p.role && <span className={`chat-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>}
-                </span>
-              </>
-            );
-            return (
-              <li key={p.username ?? `${p.nickname}-${i}`}>
-                {p.username ? (
-                  <button type="button" onClick={() => setPerson({ username: p.username!, nickname: p.nickname, role: p.role })}>
-                    {content}
-                  </button>
-                ) : (
-                  <span>{content}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        {me?.canModerate && <Reports slug={room.slug} />}
-        {me && (me.role === "admin" || me.role === "boss") && <Team slug={room.slug} assignable={me.assignable} />}
+      <aside className="salas-side" aria-label="Personas y salas">
+        <div role="tablist" aria-label="Panel de la sala" className="salas-tabs">
+          {(
+            [
+              ["users", "Usuarios", online],
+              ["friends", "Amigos", lobby?.following.length ?? 0],
+              ["rooms", "Salas", lobby?.rooms.length ?? 0],
+            ] as const
+          ).map(([id, label, n]) => (
+            <button key={id} role="tab" type="button" id={`tab-${id}`} aria-selected={tab === id} aria-controls="salas-panel" onClick={() => setTab(id)}>
+              {label}
+              {n > 0 && <span className="salas-count">{n}</span>}
+            </button>
+          ))}
+        </div>
+        <div id="salas-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {tab === "users" && (
+            <>
+              {people.length === 0 && <p className="muted">Nadie visible todavía.</p>}
+              <PeopleList people={people} onPick={setPerson} onAskCamera={askCamera} />
+            </>
+          )}
+          {tab === "friends" &&
+            (!viewer?.signedIn ? (
+              <p className="muted">Entra a tu cuenta para ver a las personas que sigues.</p>
+            ) : lobby && lobby.following.length === 0 ? (
+              <p className="muted">Ninguna persona que sigues está en línea.</p>
+            ) : (
+              <PeopleList people={lobby?.following ?? []} onPick={setPerson} onAskCamera={askCamera} />
+            ))}
+          {tab === "rooms" && (
+            <ul className="salas-cards">
+              {lobby?.rooms.map((r) => (
+                <li key={r.id} className="salas-card" aria-current={r.slug === room.slug ? "true" : undefined}>
+                  <span className="salas-card-badge mono" aria-hidden="true">{r.frequency ?? r.title.slice(0, 2).toUpperCase()}</span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="salas-card-title">{r.title}</h3>
+                    {r.description && <p className="salas-card-desc">{r.description}</p>}
+                    {infoOpen === r.id && <p className="salas-card-info">{r.rules ?? "Esta sala no tiene reglas fijadas."}</p>}
+                    <div className="salas-card-actions">
+                      {r.slug === room.slug ? (
+                        <span className="btn btn-accent !px-3 !py-1 !text-[0.66rem]" aria-disabled="true">Aquí</span>
+                      ) : (
+                        <Link href={`/salas/${r.slug}`} className="btn btn-accent !px-3 !py-1 !text-[0.66rem]">Entrar</Link>
+                      )}
+                      <button type="button" className="btn !px-3 !py-1 !text-[0.66rem]" aria-expanded={infoOpen === r.id} onClick={() => setInfoOpen(infoOpen === r.id ? null : r.id)}>
+                        Información
+                      </button>
+                      <span className="salas-count" aria-label={`${r.online} en línea`}>{r.online}</span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </aside>
-      {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onClose={() => setPerson(null)} />}
+      {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onAskCamera={(username) => cameras.act({ action: "request", username })} onClose={() => setPerson(null)} />}
     </div>
   );
 }
 
-/** Reportes abiertos de esta sala, para quien la modera. */
-function Reports({ slug }: { slug: string }) {
-  const [list, setList] = useState<MessageReport[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = async () => {
-    setError(null);
-    const r = await fetch("/api/rooms/reports", { cache: "no-store" }).catch(() => null);
-    if (!r?.ok) return setError("No se pudieron cargar los reportes.");
-    setList(((await r.json()) as { reports: MessageReport[] }).reports.filter((x) => x.slug === slug));
-  };
-  const close = async (report: MessageReport, remove: boolean) => {
-    if (remove) {
-      const d = await postJson("/api/chat/moderate", { action: "delete", messageId: report.messageId });
-      if (!d.ok) return setError(d.error);
-    }
-    const r = await postJson("/api/rooms/reports", { close: report.id });
-    if (!r.ok) return setError(r.error);
-    await load();
-  };
-
+function PeopleList({ people, onPick, onAskCamera }: { people: Person[]; onPick: (t: SheetTarget) => void; onAskCamera?: (username: string) => void }) {
   return (
-    <section className="salas-tools">
-      <button type="button" className="btn !px-3 !py-1" aria-expanded={list !== null} onClick={() => (list ? setList(null) : void load())}>
-        Reportes
-      </button>
-      {list?.length === 0 && <p className="muted">No hay reportes pendientes.</p>}
-      <ul className="salas-rows">
-        {list?.map((r) => (
-          <li key={r.id}>
-            <span className="min-w-0">
-              <strong>{r.nickname}</strong>: {r.body ?? "(GIF)"}
-              <span className="mono muted block">{r.reason}{r.detail ? ` · ${r.detail}` : ""}</span>
-            </span>
-            <span className="flex gap-1">
-              <button type="button" className="underline" onClick={() => void close(r, true)}>Borrar</button>
-              <button type="button" className="underline" onClick={() => void close(r, false)}>Descartar</button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {error && <p role="alert" className="salas-error">{error}</p>}
-    </section>
+    <ul className="salas-cards">
+      {people.map((p, i) => (
+        <li key={p.username ?? `${p.nickname}-${i}`} className="salas-card salas-person" data-rank={p.role ?? undefined}>
+          <span className="salas-person-avatar">
+            <Avatar nickname={p.nickname} url={p.avatarUrl} role={p.role} />
+            <span className="salas-online-dot" data-status={p.status} data-label={STATUS_LABEL[p.status]} tabIndex={0} role="img" aria-label={STATUS_LABEL[p.status]} />
+          </span>
+          <span className="salas-person-main">
+            <span className={p.role ? `salas-name role-${p.role}` : "salas-name"}>{p.nickname}</span>
+            {p.role && <span className={`chat-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>}
+          </span>
+          {p.camera &&
+            (onAskCamera && p.username ? (
+              <button type="button" className="salas-cam-live" aria-label={`Pedir ver la cámara de ${p.nickname}`} title="Pedir ver su cámara" onClick={() => onAskCamera(p.username!)}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="6" width="13" height="12" rx="2" />
+                <path d="m15 10 6-3v10l-6-3z" />
+              </svg>
+              </button>
+            ) : (
+              <span className="salas-cam-live" role="img" aria-label="Tiene la cámara encendida">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="6" width="13" height="12" rx="2" />
+                <path d="m15 10 6-3v10l-6-3z" />
+              </svg>
+              </span>
+            ))}
+          {p.username && (
+            <button type="button" className="salas-dots" aria-label={`Opciones de ${p.nickname}`} aria-haspopup="dialog" onClick={() => onPick({ username: p.username!, nickname: p.nickname, role: p.role, camera: p.camera })}>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** Equipo de la sala: lo gestionan sus jefes y los administradores. */
-function Team({ slug, assignable }: { slug: string; assignable: ("boss" | "moderator" | "speaker")[] }) {
-  const [team, setTeam] = useState<TeamMember[] | null>(null);
-  const [username, setUsername] = useState("");
-  const [role, setRole] = useState<"boss" | "moderator" | "speaker">("moderator");
-  const [error, setError] = useState<string | null>(null);
-
-  const load = async () => {
-    const r = await fetch(`/api/chat/moderate?room=${encodeURIComponent(slug)}&team=1`, { cache: "no-store" }).catch(() => null);
-    if (!r?.ok) return setError("No se pudo cargar el equipo.");
-    setTeam(((await r.json()) as { people: TeamMember[] }).people);
-  };
-  const set = async (who: { username: string } | { userId: string }, next: string | null) => {
-    setError(null);
-    const r = await postJson("/api/chat/moderate", { action: "role", role: next, room: slug, ...who });
-    if (!r.ok) return setError(r.error);
-    setUsername("");
-    await load();
-  };
-
+/** Cinta que se desplaza con las reglas fijadas y los últimos anuncios reales de la sala. */
+function Ticker({ rules, announcements }: { rules: string | null; announcements: { id: number; nickname: string; body: string | null }[] }) {
+  const items = [
+    ...(rules ? [{ key: "reglas", label: "Fijado", text: rules.replace(/\s+/g, " ") }] : []),
+    ...announcements.map((a) => ({ key: String(a.id), label: `Anuncio · ${a.nickname}`, text: a.body ?? "" })),
+  ];
+  if (items.length === 0) return null;
+  const chars = items.reduce((n, i) => n + i.label.length + i.text.length, 0);
+  const track = (hidden: boolean) => (
+    <ul aria-hidden={hidden || undefined}>
+      {items.map((i) => (
+        <li key={i.key}>
+          <span className="mono text-accent-ink">{i.label}</span> {i.text}
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <section className="salas-tools">
-      <button type="button" className="btn !px-3 !py-1" aria-expanded={team !== null} onClick={() => (team ? setTeam(null) : void load())}>
-        Equipo de la sala
-      </button>
-      {team && (
-        <>
-          <ul className="salas-rows">
-            {team.length === 0 && <li className="muted">Todavía no hay equipo.</li>}
-            {team.map((p) => (
-              <li key={p.id}>
-                <span className="min-w-0">
-                  <span className={`salas-name role-${p.role}`}>{p.nickname}</span>
-                  <span className={`chat-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>
-                </span>
-                {assignable.includes(p.role) && (
-                  <button type="button" className="underline" onClick={() => window.confirm(`¿Quitar el rango a ${p.nickname}?`) && void set({ userId: p.id }, null)}>
-                    Quitar
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <form
-            className="grid gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (username.trim()) void set({ username: username.trim() }, role);
-            }}
-          >
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@usuario" aria-label="@usuario a nombrar" maxLength={21} />
-            <select className="input" value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="Rango">
-              {assignable.map((r) => (
-                <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-              ))}
-            </select>
-            <button type="submit" className="btn !px-3 !py-1">Nombrar</button>
-          </form>
-        </>
-      )}
-      {error && <p role="alert" className="salas-error">{error}</p>}
-    </section>
+    <div className="salas-ticker" role="region" aria-label="Reglas y anuncios de la sala" tabIndex={0}>
+      <div className="salas-ticker-track" style={{ ["--ticker-s" as string]: `${Math.max(20, Math.round(chars * 0.22))}s` }}>
+        {track(false)}
+        {track(true)}
+      </div>
+    </div>
   );
 }
