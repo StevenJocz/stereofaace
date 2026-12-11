@@ -10,6 +10,7 @@ import { ipHash } from "./ip-mutes";
 import { roomFullFor, MAX_ROOM_USERS } from "./presence";
 import { publish } from "./hub";
 import { setStatus, type PresenceStatus } from "./presence";
+import { publishToken, watchToken } from "./cam-video";
 import { answerCameraRequest, cameraState, endCameraAccess, requestCamera, setCameraOn } from "./cameras";
 import { getStyle, saveStyle, validateStyle } from "./style";
 import { flagSticker, listStickers, readSticker, removeSticker, setFavorite, uploadSticker } from "./stickers";
@@ -54,7 +55,7 @@ async function publicGuard(work: () => Promise<Response>): Promise<Response> {
   } catch (error) {
     if (error instanceof ForbiddenError) return json({ error: "No tienes permiso para moderar." }, 403);
     if (error instanceof ZodError) return json({ error: error.issues[0]?.message ?? "Datos no válidos." }, 400);
-    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "auth_required" ? 401 : error.code === "not_found" ? 404 : FORBIDDEN_CODES.has(error.code) ? 403 : 400);
+    if (error instanceof DomainError) return json({ error: error.message, code: error.code }, error.code === "auth_required" ? 401 : error.code === "not_found" ? 404 : error.code === "video_unavailable" ? 503 : FORBIDDEN_CODES.has(error.code) ? 403 : 400);
     console.error("[chat]", error);
     return json({ error: "No se pudo completar la petición." }, 500);
   }
@@ -235,6 +236,13 @@ export function chatCamerasHandler(db: Db, user: SessionUser | null, request: Re
         if (typeof b.id !== "string") return json({ error: "Datos no válidos." }, 400);
         await answerCameraRequest(db, room.id, user.id, b.id, b.action === "accept");
         return json({ ok: true });
+      case "token": {
+        const byUser = rateLimit(`chat:camtoken:${user.id}`, 120, 60_000);
+        if (!byUser.ok) return tooFast(byUser.retryAfterMs, "Demasiadas conexiones seguidas. Espera un momento.");
+        if (b.mode === "publish") return json(await publishToken(db, room.id, { id: user.id, name: user.name }));
+        if (b.mode === "watch" && typeof b.id === "string") return json(await watchToken(db, room.id, user, b.id));
+        return json({ error: "Datos no válidos." }, 400);
+      }
       case "on":
       case "off":
         await setCameraOn(db, room.id, user.id, b.action === "on");

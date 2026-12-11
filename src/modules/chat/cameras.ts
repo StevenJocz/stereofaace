@@ -4,6 +4,7 @@ import { DomainError } from "@/lib/errors";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { users } from "@/modules/users/schema";
 import { blockedIds } from "./blocks";
+import { closeOwnerRoom, revokeViewer } from "./cam-video";
 import { publish } from "./hub";
 import { cameraOn, setCamera, userIdsIn } from "./presence";
 import { chatPowers } from "./roles";
@@ -61,6 +62,7 @@ export async function setCameraOn(db: Db, roomId: string, userId: string, on: bo
       .where(and(eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.ownerId, userId), inArray(chatCameraRequests.status, ACTIVE)))
       .returning();
     notify(userId, ...ended.map((r) => r.viewerId));
+    await closeOwnerRoom(roomId, userId);
   }
   publish({ type: "presence", roomId });
 }
@@ -85,6 +87,7 @@ export async function endCameraAccess(db: Db, roomId: string, userId: string, id
     .returning();
   if (!row) throw new DomainError("not_found", "Esa solicitud ya no existe.");
   notify(row.ownerId, row.viewerId);
+  await revokeViewer(roomId, row.ownerId, row.viewerId);
 }
 
 /** Lo que esa persona debe ver en la sala. Solo cuenta lo que tiene a la otra parte dentro de la sala ahora mismo. */
