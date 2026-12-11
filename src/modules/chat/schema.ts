@@ -1,4 +1,4 @@
-import { bigserial, boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, index, integer, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { pk, timestamps } from "@/lib/db/columns";
 import { users } from "@/modules/users/schema";
 
@@ -10,6 +10,14 @@ export const conversations = pgTable("conversations", {
   kind: text("kind").notNull().default("room"),
   title: text("title").notNull(),
   speakersOnly: boolean("speakers_only").notNull().default(false),
+  /** Datos de sala: «frecuencia» que la identifica, descripción y reglas. */
+  frequency: text("frequency"),
+  description: text("description"),
+  rules: text("rules"),
+  /** Si los visitantes sin cuenta pueden leerla. */
+  publicRead: boolean("public_read").notNull().default(true),
+  position: integer("position").notNull().default(0),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   ...timestamps,
 });
 
@@ -111,3 +119,58 @@ export const chatMembers = pgTable("chat_members", {
   bannedBy: uuid("banned_by").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
 });
+
+/** Equipo y sanciones de cada sala. Los roles de una sala no dan nada en las demás. */
+export const roomMembers = pgTable(
+  "room_members",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** boss | moderator | speaker | nulo */
+    role: text("role"),
+    mutedUntil: timestamp("muted_until", { withTimezone: true }),
+    bannedAt: timestamp("banned_at", { withTimezone: true }),
+    bannedBy: uuid("banned_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.userId] })],
+);
+
+/** Bloqueos entre personas. `id` propio para poder desbloquear sin exponer ids de cuenta. */
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    id: serial("id").primaryKey(),
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: uuid("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("user_blocks_pair_idx").on(t.blockerId, t.blockedId)],
+);
+
+export const messageReports = pgTable(
+  "message_reports",
+  {
+    id: pk(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    detail: text("detail"),
+    /** open | closed */
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("message_reports_once_idx").on(t.messageId, t.reporterId), index("message_reports_status_idx").on(t.status, t.createdAt)],
+);
