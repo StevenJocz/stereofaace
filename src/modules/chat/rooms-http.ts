@@ -7,6 +7,7 @@ import { ForbiddenError } from "@/lib/rbac";
 import type { SessionUser } from "@/modules/users/auth";
 import { block, listBlocked, unblock } from "./blocks";
 import { profileCard } from "./cards";
+import { closeMessageReport, listMessageReports, reportMessage } from "./reports";
 import type { Target } from "./targets";
 
 /* Rutas de las salas: fichas, bloqueos y reportes. */
@@ -64,6 +65,22 @@ export function blocksHandler(db: Db, user: SessionUser | null, request: Request
       const b = await readBody(request);
       await block(db, user!.id, targetOf(b.message, b.username));
     }
+    return json({ ok: true });
+  });
+}
+
+/** GET: reportes abiertos (para el equipo). POST: reportar un mensaje, o cerrar un reporte con {close: id}. */
+export function reportsHandler(db: Db, user: SessionUser | null, request: Request): Promise<Response> {
+  return guard(async () => {
+    if (request.method === "GET") return json({ reports: await listMessageReports(db, user) });
+    const b = user && sameOrigin(request) ? await readBody(request) : {};
+    const closing = typeof b.close === "string";
+    const no = refuse(user, request, closing ? "rooms:report-close" : "rooms:report", closing ? 60 : 10, closing ? 60_000 : 3600_000);
+    if (no) return no;
+    if (closing) {
+      if (!/^[0-9a-f-]{36}$/i.test(b.close as string)) return json({ error: "Reporte no válido." }, 400);
+      await closeMessageReport(db, user, b.close as string);
+    } else await reportMessage(db, user!.id, b);
     return json({ ok: true });
   });
 }
