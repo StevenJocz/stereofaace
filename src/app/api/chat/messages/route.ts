@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
+import { currentGuest } from "@/modules/chat/guest-session";
 import { publicChatGet, publicChatPost } from "@/modules/chat/http";
 
 const ipOf = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || r.headers.get("x-real-ip") || "local";
@@ -9,11 +10,15 @@ const ipOf = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.tr
 export async function GET(request: Request) {
   await connection();
   const p = new URL(request.url).searchParams;
-  return publicChatGet(await getDb(), { after: p.get("after"), before: p.get("before"), room: p.get("room"), user: await getCurrentUser() });
+  const db = await getDb();
+  const user = await getCurrentUser();
+  return publicChatGet(db, { after: p.get("after"), before: p.get("before"), room: p.get("room"), user, guest: await currentGuest(db, user !== null) });
 }
 
 export async function POST(request: Request) {
   await connection();
   const body: unknown = await request.json().catch(() => null);
-  return publicChatPost(await getDb(), body, ipOf(request), await getCurrentUser());
+  const db = await getDb();
+  const user = await getCurrentUser();
+  return publicChatPost(db, body, ipOf(request), user, await currentGuest(db, user !== null));
 }

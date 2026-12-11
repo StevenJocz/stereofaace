@@ -7,7 +7,9 @@ import { getRoom, openRoom } from "./rooms";
 import { DomainError } from "@/lib/errors";
 import { chatPowers, userIdOfClient } from "./roles";
 import { blockedIds } from "./blocks";
-import { countByRoom, join, peopleIn } from "./presence";
+import type { Guest } from "./guests";
+import { ipHash, isIpMuted } from "./ip-mutes";
+import { connectionsOf, countByRoom, join, MAX_ROOM_USERS, peopleIn, roomFullFor, welcomeName } from "./presence";
 import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
 
@@ -22,16 +24,23 @@ const PRESENCE_MS = 5000;
 const g = globalThis as unknown as { __sfChatConns?: { total: number; byIp: Map<string, number> } };
 const conns = (g.__sfChatConns ??= { total: 0, byIp: new Map<string, number>() });
 
-async function meOf(db: Db, user: SessionUser | null, roomId: string) {
-  const viewer = await viewerOf(db, user);
+async function meOf(db: Db, user: SessionUser | null, roomId: string, guest: Guest | null = null, ip?: string) {
+  const ipMuted = ip ? await isIpMuted(db, ipHash(ip), new Date()) : false;
+  const viewer = await viewerOf(db, user, guest);
+  if (!user && guest) {
+    const [mute] = await db.select({ until: chatMutes.until }).from(chatMutes).where(eq(chatMutes.clientId, guest.clientId));
+    const blocked = ipMuted || (mute && mute.until.getTime() > Date.now()) ? ("muted" as const) : null;
+    return { viewer: { signedIn: false, nickname: guest.nickname, guest: true }, me: { role: "member" as const, canModerate: false, canAnnounce: false, assignable: [], canSpeakRestricted: false, blocked }, clientId: guest.clientId };
+  }
   if (!user) return { viewer: { signedIn: false, nickname: null }, me: null, clientId: null };
   const clientId = `u${user.id.replace(/-/g, "")}`;
   const [member] = await db.select({ bannedAt: chatMembers.bannedAt }).from(chatMembers).where(eq(chatMembers.userId, user.id));
   const [mute] = await db.select({ until: chatMutes.until }).from(chatMutes).where(eq(chatMutes.clientId, clientId));
   const [local] = await db.select({ bannedAt: roomMembers.bannedAt, mutedUntil: roomMembers.mutedUntil }).from(roomMembers).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, user.id)));
   const muted = [mute?.until, local?.mutedUntil].some((until) => until && until.getTime() > Date.now());
-  const blocked = member?.bannedAt || local?.bannedAt ? ("banned" as const) : muted ? ("muted" as const) : null;
-  return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...(await chatPowers(db, user, roomId)), blocked }, clientId };
+  const powers = await chatPowers(db, user, roomId);
+  const blocked = member?.bannedAt || local?.bannedAt ? ("banned" as const) : muted || (ipMuted && !powers.canModerate) ? ("muted" as const) : null;
+  return { viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname }, me: { ...powers, blocked }, clientId };
 }
 
 async function replay(db: Db, roomId: string, after: number | undefined, clientId: string | undefined, viewerId: string | undefined) {
@@ -50,13 +59,29 @@ async function replay(db: Db, roomId: string, after: number | undefined, clientI
 }
 
 /** Flujo SSE de una sala: un «hello» con el estado y luego los avisos en vivo. */
-export async function chatStream(db: Db, q: { after: number | undefined; user: SessionUser | null; ip: string; signal: AbortSignal; room?: string | null }): Promise<Response> {
+const WELCOME_EVERY_MS = 60_000;
+const gw = globalThis as unknown as { __sfWelcomed?: Map<string, number> };
+const welcomed = (gw.__sfWelcomed ??= new Map<string, number>());
+function shouldWelcome(key: string, now = Date.now()): boolean {
+  for (const [k, at] of welcomed) if (now - at > WELCOME_EVERY_MS) welcomed.delete(k);
+  if (welcomed.has(key)) return false;
+  welcomed.set(key, now);
+  return true;
+}
+
+export async function chatStream(db: Db, q: { after: number | undefined; user: SessionUser | null; guest?: Guest | null; ip: string; signal: AbortSignal; room?: string | null }): Promise<Response> {
   let roomId: string;
   try {
     roomId = (await getRoom(db, q.room || "general", { signedIn: q.user !== null })).id;
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     return Response.json({ error: error.message, code: error.code }, { status: error.code === "auth_required" ? 401 : 404 });
+  }
+  // Sala llena: quien llega nuevo lo sabe por un aviso y no se queda conectado. El equipo de la sala siempre entra.
+  const who = q.user?.id ?? q.guest?.clientId ?? q.ip;
+  if (roomFullFor(roomId, who) && !(q.user && (await chatPowers(db, q.user, roomId)).canModerate)) {
+    const body = `event: full\ndata: ${JSON.stringify({ max: MAX_ROOM_USERS })}\n\n`;
+    return new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" } });
   }
   const mine = conns.byIp.get(q.ip) ?? 0;
   if (mine >= MAX_PER_IP || conns.total >= MAX_TOTAL) return Response.json({ error: "Demasiadas conexiones al chat." }, { status: 429, headers: { "retry-after": "30" } });
@@ -95,6 +120,10 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
           if (e.clientId === clientId) await hello(true);
           return;
         }
+        if (e.type === "cameras") {
+          if (q.user && e.userIds.includes(q.user.id)) send("cameras", {});
+          return;
+        }
         if (e.type !== "me" && e.roomId !== undefined && e.roomId !== roomId) return;
         if (e.type === "presence") {
           if (peopleTimer) return;
@@ -104,6 +133,8 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         } else if (e.type === "message") {
           const author = userIdOfClient(e.clientId);
           if (enabled && !(author && blocked.has(author) && e.message.kind !== "announcement")) send("message", { ...e.message, mine: e.clientId === clientId }, e.message.id);
+        } else if (e.type === "welcome") {
+          if (enabled && !blocked.has(e.userId)) send("welcome", { name: e.name });
         } else if (e.type === "delete") send("delete", { id: e.id });
         else if (e.type === "state") {
           if (!(await openRoom(db, roomId, { signedIn: q.user !== null }))) {
@@ -117,7 +148,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
           // Al encenderse el chat, quien ya estaba esperando recibe el historial.
           if (reopened) await hello();
         } else if (e.clientId === clientId) {
-          const state = await meOf(db, q.user, roomId);
+          const state = await meOf(db, q.user, roomId, q.guest ?? null, q.ip);
           send("me", { viewer: state.viewer, me: state.me });
         }
       };
@@ -125,7 +156,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       /** `reset`: se empieza de cero (por ejemplo, tras bloquear a alguien). */
       async function hello(reset = false) {
         blocked = new Set(q.user ? await blockedIds(db, q.user.id) : []);
-        const state = await meOf(db, q.user, roomId);
+        const state = await meOf(db, q.user, roomId, q.guest ?? null, q.ip);
         clientId = state.clientId;
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;
@@ -169,8 +200,16 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
       // Suscribirse ANTES de leer la base: así no se pierde nada de lo que ocurra entre medias.
       unsubscribe = subscribe((e) => enqueue(() => handle(e)));
       enqueue(() => hello());
-      leave = join(roomId, q.user?.id ?? q.ip, q.user?.id ?? null);
+      const key = q.user?.id ?? q.guest?.clientId ?? q.ip;
+      leave = join(roomId, key, q.user?.id ?? null);
       publish({ type: "presence", roomId });
+      // Bienvenida: solo la primera conexión de una cuenta a la sala, y no más de una vez por minuto.
+      if ((q.user || q.guest) && connectionsOf(roomId, key) === 1 && shouldWelcome(`${roomId}:${key}`)) {
+        enqueue(async () => {
+          const name = q.user ? await welcomeName(db, q.user.id, roomId) : q.guest!.nickname;
+          if (name && !closed) publish({ type: "welcome", roomId, name, userId: key });
+        });
+      }
       timers.ping = setInterval(() => write(": ping\n\n"), PING_MS);
     },
     cancel() {
