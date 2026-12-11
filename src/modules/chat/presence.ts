@@ -3,6 +3,7 @@ import type { Db } from "@/lib/db";
 import { spaceAssets, spaceFollows, spaceProfiles, DEFAULT_PRIVACY } from "@/modules/spaces/schema";
 import { assetUrl } from "@/modules/spaces/profile";
 import { users } from "@/modules/users/schema";
+import { blockedIds } from "./blocks";
 import { isRoomRole, type ChatRole } from "./roles";
 import { roomMembers } from "./schema";
 
@@ -69,7 +70,10 @@ async function describe(db: Db, ids: string[], roomId: string | null): Promise<P
     .sort((a, b) => (a.role ? rank[a.role] : 4) - (b.role ? rank[b.role] : 4) || a.nickname.localeCompare(b.nickname));
 }
 
-export const peopleIn = (db: Db, roomId: string): Promise<Person[]> => describe(db, userIdsIn(roomId).slice(0, 100), roomId);
+export async function peopleIn(db: Db, roomId: string, viewerId: string | null): Promise<Person[]> {
+  const blocked = new Set(viewerId ? await blockedIds(db, viewerId) : []);
+  return describe(db, userIdsIn(roomId).filter((id) => !blocked.has(id)).slice(0, 100), roomId);
+}
 
 /** Personas que sigue `viewerId` y están conectadas en alguna sala. */
 export async function followedOnline(db: Db, viewerId: string): Promise<Person[]> {

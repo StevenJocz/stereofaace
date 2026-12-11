@@ -41,7 +41,7 @@ describe("presencia", () => {
     const [publicada, borrador, oculta, desactivada, equipo] = [await mk({ status: "published" }), await mk({ status: "draft" }), await mk({ status: "published", showOnline: false }), await mk({ status: "disabled" }), await mk({ role: "admin" })];
     await setRoomRole(h.db, equipo, INDIE, publicada.id, "boss");
     const leave = [publicada, borrador, oculta, desactivada, equipo].map((u) => join(INDIE, u.id, u.id));
-    const people = await peopleIn(h.db, INDIE);
+    const people = await peopleIn(h.db, INDIE, null);
     expect(countByRoom().get(INDIE)).toBe(5);
     expect(people.map((p) => p.nickname).sort()).toEqual(["Persona 1", "Persona 2", equipo.name].sort());
     expect(people[0]).toMatchObject({ role: "admin" });

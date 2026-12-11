@@ -9,7 +9,9 @@ export type HubEvent =
   | { type: "delete"; roomId: string; id: number }
   /** Sin sala: cambió algo de todas (interruptor general del chat). */
   | { type: "state"; roomId?: string }
-  | { type: "me"; clientId: string };
+  | { type: "me"; clientId: string }
+  /** Cambió a quién bloquea esa persona. */
+  | { type: "blocks"; clientId: string };
 
 type Listener = (e: HubEvent) => void;
 
