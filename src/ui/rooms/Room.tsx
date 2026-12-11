@@ -13,11 +13,12 @@ import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
 import { useLobby } from "./Shell";
 import { Stories } from "./Stories";
 import { STATUS_LABEL, StatusPicker, usePresenceStatus } from "./Status";
-import { CameraRequests, FloatingCameras, useCameras } from "./Cameras";
+import { CameraRequests, FloatingCameras, useCameras, usePublishCamera } from "./Cameras";
 
 export function RoomView({ room }: { room: Room }) {
   const { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
   const cameras = useCameras(room.slug, Boolean(viewer?.signedIn && !viewer.guest), camerasTick);
+  usePublishCamera(room.slug, cameras.state.on, cameras.act, cameras.fail);
   const [person, setPerson] = useState<SheetTarget | null>(null);
   const [info, setInfo] = useState(false);
   const [tab, setTab] = useState<"users" | "friends" | "rooms">("users");
@@ -43,11 +44,11 @@ export function RoomView({ room }: { room: Room }) {
           <div className="min-w-0">
             <h1 className="display-wide truncate">{room.title}</h1>
           </div>
-          <div className="flex gap-2">
+          <div className="salas-head-actions">
             {viewer?.signedIn && !viewer.guest && <StatusPicker value={presence.status} onChange={presence.setStatus} />}
             {viewer?.signedIn && !viewer.guest && (
-              <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} title="Permite que te pidan ver tu cámara. El video aún no está conectado." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
-                {cameras.state.on ? "Apagar mi cámara" : "Encender mi cámara"}
+              <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} title="Transmite tu cámara a quien tú aceptes. Puedes apagarla cuando quieras." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
+                {cameras.state.on ? "Apagar cámara" : "Encender cámara"}
               </button>
             )}
             <button type="button" className="btn salas-info-toggle !px-3 !py-1" aria-expanded={info} onClick={() => setInfo(!info)}>
@@ -57,7 +58,7 @@ export function RoomView({ room }: { room: Room }) {
         </header>
         <Stories slug={room.slug} />
         <CameraRequests cameras={cameras} />
-        <FloatingCameras cameras={cameras} />
+        <FloatingCameras cameras={cameras} room={room.slug} />
         <Ticker rules={room.rules} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
         {config && !config.enabled ? (
           <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>

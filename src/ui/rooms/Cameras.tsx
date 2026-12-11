@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Room as LkRoom } from "livekit-client";
 import type { CameraState } from "@/modules/chat/cameras";
 import { postJson } from "@/ui/chat/chat-client";
 
@@ -30,7 +31,7 @@ export function useCameras(room: string, enabled: boolean, tick: number) {
     },
     [room],
   );
-  return { state, error, act };
+  return { state, error, act, fail: setError };
 }
 
 /** Solo lo pendiente: solicitudes recibidas (aceptar o rechazar) y enviadas (cancelar). Al responderse desaparecen; los accesos activos se mostrarán con el video. */
@@ -69,19 +70,24 @@ const H = 188;
 type Pos = { x: number; y: number };
 
 /**
- * Una ventana flotante y movible por cada cámara que aceptaron mostrarte (hasta 8). Todavía no hay video:
- * cada ventana lo dice, para no parecer una transmisión que no existe.
+ * Una ventana flotante y movible por cada cámara que aceptaron mostrarte (hasta 8). El video llega por LiveKit;
+ * si no está disponible, la ventana lo dice en vez de fingir una imagen.
  */
-export function FloatingCameras({ cameras }: { cameras: ReturnType<typeof useCameras> }) {
+export function FloatingCameras({ cameras, room }: { cameras: ReturnType<typeof useCameras>; room: string }) {
   const { state, act } = cameras;
   const [pos, setPos] = useState<Record<string, Pos>>({});
   const [top, setTop] = useState<string | null>(null);
+  // En pantallas angostas las ventanas son más pequeñas y se acomodan en dos columnas.
+  const narrow = typeof window !== "undefined" && window.innerWidth < 700;
+  const width = narrow ? Math.floor((window.innerWidth - 24) / 2) : W;
+  const viewH = narrow ? 96 : H - 32;
   const spot = (i: number): Pos => {
+    if (narrow) return { x: 8 + (i % 2) * (width + 8), y: 150 + Math.floor(i / 2) * (viewH + 32 + 8) };
     const w = typeof window === "undefined" ? 1200 : window.innerWidth;
     // A la izquierda del panel de personas (≈360px), para no tapar la lista.
     return { x: Math.max(8, w - W - 380 - (i % 4) * 28), y: 130 + i * 34 };
   };
-  const clamp = (p: Pos): Pos => ({ x: Math.min(Math.max(0, p.x), window.innerWidth - W), y: Math.min(Math.max(0, p.y), window.innerHeight - 40) });
+  const clamp = (p: Pos): Pos => ({ x: Math.min(Math.max(0, p.x), window.innerWidth - width), y: Math.min(Math.max(0, p.y), window.innerHeight - 40) });
   const move = (id: string, p: Pos) => setPos((cur) => ({ ...cur, [id]: clamp(p) }));
   if (!state.watching.length) return null;
   return (
@@ -89,7 +95,7 @@ export function FloatingCameras({ cameras }: { cameras: ReturnType<typeof useCam
       {state.watching.map((r, i) => {
         const p = pos[r.id] ?? spot(i);
         return (
-          <div key={r.id} className="salas-cam-win" role="dialog" aria-label={`Cámara de ${r.nickname}`} style={{ left: p.x, top: p.y, width: W, zIndex: top === r.id ? 60 : 50 }} onPointerDown={() => setTop(r.id)}>
+          <div key={r.id} className="salas-cam-win" role="dialog" aria-label={`Cámara de ${r.nickname}`} style={{ left: p.x, top: p.y, width, zIndex: top === r.id ? 60 : 50 }} onPointerDown={() => setTop(r.id)}>
             <div
               className="salas-cam-bar"
               tabIndex={0}
@@ -118,12 +124,106 @@ export function FloatingCameras({ cameras }: { cameras: ReturnType<typeof useCam
                 ✕
               </button>
             </div>
-            <div className="salas-cam-view" style={{ height: H - 32 }}>
-              <span className="mono">Permiso concedido. El video aún no está conectado.</span>
+            <div className="salas-cam-view" style={{ height: viewH }}>
+              <CameraVideo room={room} requestId={r.id} />
             </div>
           </div>
         );
       })}
+    </>
+  );
+}
+
+type Token = { url: string; token: string };
+const tokenFor = async (room: string, body: Record<string, string>): Promise<{ ok: true; data: Token } | { ok: false; error: string }> => {
+  const r = await postJson<Token>("/api/chat/cameras", { room, action: "token", ...body });
+  return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
+};
+
+/** Publica la propia cámara en LiveKit mientras esté encendida en la sala; si no se puede, la apaga y avisa. */
+export function usePublishCamera(room: string, on: boolean, act: (b: Record<string, string>) => Promise<boolean>, fail: (m: string) => void) {
+  const lk = useRef<LkRoom | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    (async () => {
+      const t = await tokenFor(room, { mode: "publish" });
+      if (!alive) return;
+      if (!t.ok) {
+        fail(t.error);
+        void act({ action: "off" });
+        return;
+      }
+      try {
+        const { Room } = await import("livekit-client");
+        const r = new Room();
+        lk.current = r;
+        await r.connect(t.data.url, t.data.token);
+        if (!alive) return void r.disconnect();
+        await r.localParticipant.setCameraEnabled(true); // aquí el navegador pide permiso de cámara; sin micrófono
+      } catch {
+        if (!alive) return;
+        fail("No se pudo abrir tu cámara. Revisa el permiso del navegador.");
+        void act({ action: "off" });
+      }
+    })();
+    return () => {
+      alive = false;
+      void lk.current?.disconnect(true);
+      lk.current = null;
+    };
+  }, [room, on, act, fail]);
+}
+
+type View = "conectando" | "en-vivo" | "error";
+
+/** Video de una cámara concedida. Se conecta con un token de solo ver y se desconecta al cerrar la ventana. */
+function CameraVideo({ room, requestId }: { room: string; requestId: string }) {
+  const box = useRef<HTMLVideoElement>(null);
+  const [view, setView] = useState<View>("conectando");
+  const [msg, setMsg] = useState("Conectando…");
+  useEffect(() => {
+    let alive = true;
+    let lk: LkRoom | null = null;
+    const fail = (m: string) => {
+      if (!alive) return;
+      setView("error");
+      setMsg(m);
+    };
+    (async () => {
+      const t = await tokenFor(room, { mode: "watch", id: requestId });
+      if (!alive) return;
+      if (!t.ok) return fail(t.error);
+      try {
+        const { Room, RoomEvent, Track } = await import("livekit-client");
+        lk = new Room();
+        lk.on(RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind !== Track.Kind.Video || !box.current) return;
+          track.attach(box.current);
+          if (alive) setView("en-vivo");
+        });
+        lk.on(RoomEvent.TrackUnsubscribed, () => alive && (setView("conectando"), setMsg("Sin señal")));
+        lk.on(RoomEvent.Disconnected, () => fail("Se cortó la conexión de esta cámara."));
+        await lk.connect(t.data.url, t.data.token);
+        if (!alive) lk.disconnect();
+        else setMsg("Esperando la imagen…");
+      } catch {
+        fail("No se pudo conectar con la cámara.");
+      }
+    })();
+    return () => {
+      alive = false;
+      void lk?.disconnect();
+    };
+  }, [room, requestId]);
+  return (
+    <>
+      <video ref={box} className="salas-cam-video" data-live={view === "en-vivo"} autoPlay playsInline muted />
+      {view !== "en-vivo" && (
+        <span className="mono salas-cam-msg" role={view === "error" ? "alert" : "status"}>
+          {msg}
+        </span>
+      )}
     </>
   );
 }

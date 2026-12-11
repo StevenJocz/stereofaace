@@ -974,3 +974,16 @@ button.chat-media-link { display: block; padding: 0; border: 0; background: none
 .salas-online-dot[data-status="busy"]::after { border-color: #e5484d; }
 .salas-online-dot[data-status="away"]::after { border-color: #f5a524; }
 @media (prefers-reduced-motion: reduce) { .salas-online-dot::after { transition: none; } }
+.salas-cam-view { position: relative; padding: 0; overflow: hidden; background: #000; }
+.salas-cam-video { display: none; width: 100%; height: 100%; object-fit: cover; }
+.salas-cam-video[data-live="true"] { display: block; }
+.salas-cam-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 0.75rem; text-align: center; font-size: 0.7rem; color: var(--muted); }
+
+/* Encabezado de la sala: acciones en su propia fila cuando no caben */
+.salas-head { flex-wrap: wrap; }
+.salas-head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+.salas-head .btn, .salas-status-btn { white-space: nowrap; }
+@media (max-width: 700px) {
+  .salas-head > div:first-child { flex: 1 1 100%; }
+  .salas-head-actions { flex: 1 1 100%; justify-content: flex-start; }
+}
