@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_GIFS, gifByKey } from "@/modules/chat/gifs";
 import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
-import { EMOJI_GROUPS } from "./emojis";
+import { EMOJI_GROUPS, withEmoticons } from "./emojis";
 import { postJson, type ChatConfig, type Me, type RequestsResponse, type Viewer } from "./chat-client";
 import { MessageMenu, ModBar, ROLE_LABEL } from "./MessageMenu";
 import { useChatStream } from "./useChatStream";
@@ -275,7 +275,7 @@ function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, message
             </span>
             {m.role && <span className="chat-role" data-role={m.role}>{ROLE_LABEL[m.role]}</span>}
             <time className="mono muted text-[0.6rem]">{hhmm(m.at)}</time>
-            {m.body && <p className="chat-body">{m.body}</p>}
+            {m.body && <p className="chat-body">{withEmoticons(m.body)}</p>}
             {gifView(m.gif) && (
               // eslint-disable-next-line @next/next/no-img-element -- GIF de la bandeja (/public) o propio de alguien (servido por /s)
               <img src={gifView(m.gif)!.src} alt={gifView(m.gif)!.label} className="chat-gif" width={96} height={96} loading="lazy" />
