@@ -1,0 +1,83 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PublicMessage } from "@/modules/chat/service";
+import { applyHello, mergeMessages, type ChatConfig, type Me, type MessagesResponse, type Viewer } from "./chat-client";
+
+type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null };
+
+const RETRY_MS = 15_000;
+
+/** Conexión en vivo con la sala; solo existe mientras el panel está abierto. */
+export function useChatStream(open: boolean) {
+  const [config, setConfig] = useState<ChatConfig | null>(null);
+  const [speakersOnly, setSpeakersOnly] = useState(false);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const [messages, setMessages] = useState<PublicMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const lastRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!open) return;
+    let source: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    const seen = (id: number) => {
+      lastRef.current = Math.max(lastRef.current ?? 0, id);
+    };
+    const connect = () => {
+      if (!alive) return;
+      const after = lastRef.current;
+      source = new EventSource(after === undefined ? "/api/chat/stream" : `/api/chat/stream?after=${after}`);
+      const on = <T,>(name: string, fn: (data: T) => void) => source!.addEventListener(name, (e) => fn(JSON.parse((e as MessageEvent<string>).data) as T));
+      on<Hello>("hello", (d) => {
+        const first = lastRef.current === undefined || d.reset;
+        d.messages.forEach((m) => seen(m.id));
+        setConfig(d.config);
+        setSpeakersOnly(d.speakersOnly);
+        setViewer(d.viewer);
+        setMe(d.me);
+        if (first) setHasMore(d.hasMore);
+        setMessages((cur) => applyHello(d.reset ? [] : cur, d.messages, d.removed));
+      });
+      on<PublicMessage>("message", (m) => {
+        seen(m.id);
+        setMessages((cur) => mergeMessages(cur, [m]));
+      });
+      on<{ id: number }>("delete", ({ id }) => setMessages((cur) => cur.filter((m) => m.id !== id)));
+      on<{ config: ChatConfig; speakersOnly: boolean }>("state", (d) => {
+        setConfig(d.config);
+        setSpeakersOnly(d.speakersOnly);
+      });
+      on<{ viewer: Viewer; me: Me | null }>("me", (d) => {
+        setViewer(d.viewer);
+        setMe(d.me);
+      });
+      // El navegador reintenta solo los cortes de red; si el servidor rechaza la conexión, hay que volver a abrirla.
+      source.onerror = () => {
+        if (source?.readyState === EventSource.CLOSED) retry = setTimeout(connect, RETRY_MS);
+      };
+    };
+    connect();
+    return () => {
+      alive = false;
+      clearTimeout(retry);
+      source?.close();
+    };
+  }, [open]);
+
+  const loadOlder = useCallback(async () => {
+    const first = messages[0]?.id;
+    if (first === undefined) return;
+    const r = await fetch(`/api/chat/messages?before=${first}`, { cache: "no-store" }).catch(() => null);
+    if (!r?.ok) return;
+    const d = (await r.json()) as MessagesResponse;
+    setHasMore(d.hasMore);
+    setMessages((cur) => mergeMessages(cur, d.messages, Number.MAX_SAFE_INTEGER));
+  }, [messages]);
+
+  const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
+
+  return { config, speakersOnly, viewer, me, messages, hasMore, loadOlder, addLocal };
+}

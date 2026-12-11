@@ -1,3 +1,4 @@
+import type { ChatPowers } from "@/modules/chat/roles";
 import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
 
 /** Suma los mensajes nuevos a los que ya hay, sin repetir y con un tope para que la lista no crezca sin fin. */
@@ -7,6 +8,14 @@ export function mergeMessages(current: PublicMessage[], incoming: PublicMessage[
   const merged = [...current, ...incoming.filter((m) => !seen.has(m.id))].sort((a, b) => a.id - b.id);
   return merged.length > cap ? merged.slice(merged.length - cap) : merged;
 }
+
+/** Estado tras (re)conectar: se suman los perdidos y se quitan los borrados mientras no había conexión. */
+export function applyHello(current: PublicMessage[], incoming: PublicMessage[], removed: number[]): PublicMessage[] {
+  const gone = new Set(removed);
+  return mergeMessages(current, incoming).filter((m) => !gone.has(m.id));
+}
+
+export type Me = ChatPowers & { blocked: "banned" | "muted" | null };
 
 export type ChatConfig = { enabled: boolean; requestsEnabled: boolean };
 /** Quién mira: ¿tiene cuenta? y, si puede escribir, con qué apodo (su @usuario). `nickname: null` con cuenta = suspendida del chat. */

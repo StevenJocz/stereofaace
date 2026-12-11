@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 afterAll(() => h.close());
 
-type Ev = { event: string; data: Record<string, never> & { [k: string]: never } };
+type Ev = { id?: number; event: string; data: Record<string, never> & { [k: string]: never } };
 async function open(opts: { after?: number; user?: SessionUser | null; ip?: string } = {}) {
   const abort = new AbortController();
   const res = await chatStream(h.db, { after: opts.after, user: opts.user ?? null, ip: opts.ip ?? "1.1.1.1", signal: abort.signal });
@@ -41,7 +41,8 @@ async function open(opts: { after?: number; user?: SessionUser | null; ip?: stri
         buffer = buffer.slice(end + 2);
         const event = /^event: (.*)$/m.exec(block)?.[1];
         if (!event) continue; // comentarios
-        return { event, data: JSON.parse(/^data: (.*)$/m.exec(block)![1]) } as Ev;
+        const id = /^id: (\d+)$/m.exec(block)?.[1];
+        return { event, data: JSON.parse(/^data: (.*)$/m.exec(block)![1]), ...(id && event === "hello" ? { id: Number(id) } : {}) } as Ev;
       }
       const { value, done } = await reader.read();
       if (done) throw new Error("cerrado");
@@ -82,6 +83,13 @@ describe("tiempo real", () => {
     expect(got).toHaveLength(150);
     expect(hello.data.removed).toContain(doomed.id);
     expect(hello.data.reset).toBe(false);
+    c.close();
+  });
+
+  it("«hello» fija el cursor para reconectar sin huecos aunque no llegue ningún mensaje después", async () => {
+    const last = await post("último");
+    const c = await open();
+    expect((await c.next()).id).toBe(last.id);
     c.close();
   });
 

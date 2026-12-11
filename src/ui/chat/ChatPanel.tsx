@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_GIFS, gifByKey } from "@/modules/chat/gifs";
 import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
 import { EMOJI_GROUPS } from "./emojis";
-import { mergeMessages, postJson, type ChatConfig, type MessagesResponse, type RequestsResponse, type Viewer } from "./chat-client";
+import { postJson, type ChatConfig, type Me, type RequestsResponse, type Viewer } from "./chat-client";
+import { MessageMenu, ModBar, ROLE_LABEL } from "./MessageMenu";
+import { useChatStream } from "./useChatStream";
 
 const POLL_MS = 3500;
 /** Origen de la imagen de un GIF del chat: de la bandeja (clave corta) o propio de alguien («u:<id>», servido por /s). */
@@ -39,35 +41,18 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
     setOwnTab(t);
     onTabChange?.(t);
   };
-  const [config, setConfig] = useState<ChatConfig | null>(null);
-  const [messages, setMessages] = useState<PublicMessage[]>([]);
+  const { config, speakersOnly, viewer, me, messages, hasMore, loadOlder, addLocal } = useChatStream(open);
   const [requests, setRequests] = useState<PublicRequest[]>([]);
-  const [viewer, setViewer] = useState<Viewer | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const lastRef = useRef<number | undefined>(undefined);
 
-  // Mensajes y pedidos: sondeo suave mientras el panel está abierto y la pestaña visible.
+  // Pedidos: sondeo suave solo con su pestaña a la vista (los mensajes llegan en vivo).
   useEffect(() => {
-    if (!open) return;
+    if (!open || tab !== "requests") return;
     let alive = true;
     const pull = async () => {
       if (document.visibilityState === "hidden") return;
       try {
-        const after = lastRef.current !== undefined ? `&after=${lastRef.current}` : "";
-        const r = await fetch(`/api/chat/messages?${after.slice(1)}`, { cache: "no-store" });
-        if (r.ok && alive) {
-          const d = (await r.json()) as MessagesResponse;
-          setConfig(d.config);
-          setViewer(d.viewer);
-          if (lastRef.current === undefined) setHasMore(d.hasMore);
-          lastRef.current = d.last;
-          setMessages((cur) => mergeMessages(cur, d.messages));
-        }
         const q = await fetch("/api/chat/requests", { cache: "no-store" });
-        if (q.ok && alive) {
-          const d = (await q.json()) as RequestsResponse;
-          setRequests(d.requests);
-        }
+        if (q.ok && alive) setRequests(((await q.json()) as RequestsResponse).requests);
       } catch {
         /* sin red: se reintenta en el siguiente ciclo */
       }
@@ -78,17 +63,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
       alive = false;
       clearInterval(t);
     };
-  }, [open]);
-
-  const loadOlder = async () => {
-    const first = messages[0]?.id;
-    if (first === undefined) return;
-    const r = await fetch(`/api/chat/messages?before=${first}`, { cache: "no-store" }).catch(() => null);
-    if (!r?.ok) return;
-    const d = (await r.json()) as MessagesResponse;
-    setHasMore(d.hasMore);
-    setMessages((cur) => mergeMessages(cur, d.messages));
-  };
+  }, [open, tab]);
 
   // Esc cierra el panel.
   useEffect(() => {
@@ -115,7 +90,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
         </button>
       </header>
       {tab === "chat" ? (
-        <ChatTab config={config} viewer={viewer} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={(m) => setMessages((cur) => mergeMessages(cur, [m]))} />
+        <ChatTab config={config} viewer={viewer} me={me} speakersOnly={speakersOnly} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={addLocal} />
       ) : (
         <RequestsTab config={config} viewer={viewer} requests={requests} onCreated={() => void 0} />
       )}
@@ -153,8 +128,9 @@ function AsLine({ nickname }: { nickname: string }) {
   );
 }
 
-function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { config: ChatConfig | null; viewer: Viewer | null; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
+function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, messages, onSent }: { config: ChatConfig | null; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
   const [text, setText] = useState("");
+  const [announce, setAnnounce] = useState(false);
   const [picker, setPicker] = useState<"emoji" | "gif" | null>(null);
   const [group, setGroup] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +149,7 @@ function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { con
   }, [messages]);
 
   const send = useCallback(
-    async (payload: { text?: string; gif?: string }) => {
+    async (payload: { text?: string; gif?: string; announce?: boolean }) => {
       setBusy(true);
       setError(null);
       const r = await postJson<{ message: PublicMessage }>("/api/chat/messages", payload);
@@ -181,6 +157,7 @@ function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { con
       if (!r.ok) return setError(r.error);
       onSent(r.data.message);
       setText("");
+      setAnnounce(false);
       setPicker(null);
       stick.current = true;
     },
@@ -235,8 +212,11 @@ function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { con
     return <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>;
   }
 
+  const restricted = speakersOnly && !me?.canSpeakRestricted;
+
   return (
     <>
+      {me?.canModerate && <ModBar speakersOnly={speakersOnly} />}
       <div
         ref={listRef}
         className="chat-list"
@@ -284,19 +264,23 @@ function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { con
                 {m.note && <p className="chat-request-note">“{m.note}”</p>}
               </div>
               <time className="mono muted self-start text-[0.58rem]">{hhmm(m.at)}</time>
+              {me?.canModerate && <MessageMenu message={m} me={me} />}
             </div>
           ) : (
-          <div key={m.id} className="chat-msg" data-mine={m.mine}>
+          <div key={m.id} className={m.kind === "announcement" ? "chat-msg chat-announcement" : "chat-msg"} data-mine={m.mine}>
+            {m.kind === "announcement" && <p className="chat-announcement-label">Anuncio</p>}
             <span className="chat-nick">
               {m.nickname}
               {m.verified && <Check />}
             </span>
+            {m.role && <span className="chat-role" data-role={m.role}>{ROLE_LABEL[m.role]}</span>}
             <time className="mono muted text-[0.6rem]">{hhmm(m.at)}</time>
             {m.body && <p className="chat-body">{m.body}</p>}
             {gifView(m.gif) && (
               // eslint-disable-next-line @next/next/no-img-element -- GIF de la bandeja (/public) o propio de alguien (servido por /s)
               <img src={gifView(m.gif)!.src} alt={gifView(m.gif)!.label} className="chat-gif" width={96} height={96} loading="lazy" />
             )}
+            {me?.canModerate && <MessageMenu message={m} me={me} />}
           </div>
           ),
         )}
@@ -386,14 +370,27 @@ function ChatTab({ config, viewer, hasMore, loadOlder, messages, onSent }: { con
         <div className="chat-compose">
           <p className="mono text-[0.68rem] text-[#ff8a8a]">Tu cuenta está suspendida del chat.</p>
         </div>
+      ) : me?.blocked === "banned" || restricted ? (
+        <div className="chat-compose">
+          <p role="status" className="mono text-[0.68rem] text-[#ff8a8a]">
+            {me?.blocked === "banned" ? "Te expulsaron del chat." : "Ahora solo escriben los altavoces."}
+          </p>
+        </div>
       ) : (
         <form
           className="chat-compose"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) void send({ text });
+            if (text.trim()) void send({ text, announce });
           }}
         >
+          {me?.blocked === "muted" && <p role="status" className="mono muted text-[0.62rem]">El equipo silenció este chat para ti por un rato.</p>}
+          {me?.canAnnounce && (
+            <label className="mono flex items-center gap-1.5 text-[0.62rem]">
+              <input type="checkbox" checked={announce} onChange={(e) => setAnnounce(e.target.checked)} />
+              Publicar como anuncio
+            </label>
+          )}
           {error && (
             <p role="alert" className="mono text-[0.68rem] text-[#ff8a8a]">
               {error}
