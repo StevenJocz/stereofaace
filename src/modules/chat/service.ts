@@ -2,9 +2,10 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
-import { assertCan, ForbiddenError, type Actor } from "@/lib/rbac";
+import { assertCan, type Actor } from "@/lib/rbac";
 import { users } from "@/modules/users/schema";
-import { chatPowers, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
+import { recordAudit } from "@/modules/users/audit";
+import { assertMaySanction, assertModerator, chatPowers, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
 import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
 import { gifUsable } from "./user-gifs";
@@ -87,8 +88,9 @@ export async function getSpeakersOnly(db: Db): Promise<boolean> {
 }
 
 export async function setSpeakersOnly(db: Db, actor: Actor | null, value: boolean): Promise<void> {
-  if (!actor || !(await chatPowers(db, actor)).canModerate) throw new ForbiddenError("chat:moderate");
+  await assertModerator(db, actor);
   await db.update(conversations).set({ speakersOnly: value }).where(eq(conversations.id, GENERAL_ID));
+  await recordAudit(db, { userId: actor!.id, action: "chat.speakers_only", entity: "chat", entityId: GENERAL_ID, diff: { value } });
 }
 
 async function assertNotMuted(db: Db, clientId: string, now: Date) {
@@ -197,23 +199,27 @@ export async function listMessagesAdmin(db: Db, actor: Actor | null, q: ListQ): 
 }
 
 export async function deleteMessage(db: Db, actor: Actor | null, seq: number): Promise<void> {
-  assertCan(actor, "studio:update");
+  await assertModerator(db, actor);
   await db.update(messages).set({ deletedAt: new Date() }).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
+  await recordAudit(db, { userId: actor!.id, action: "chat.delete", entity: "chat", entityId: String(seq) });
 }
 
 /** Silencia a un navegador por `minutes` minutos; 0 levanta el silencio. */
 export async function muteClient(db: Db, actor: Actor | null, clientId: string, minutes: number, now: Date = new Date()): Promise<void> {
-  assertCan(actor, "studio:update");
+  await assertModerator(db, actor);
   if (!clientId || clientId.length > 80) throw new DomainError("bad_client", "Identificador no válido.");
   if (minutes <= 0) {
     await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
+    await recordAudit(db, { userId: actor!.id, action: "chat.unmute", entity: "chat", entityId: clientId });
     return;
   }
+  await assertMaySanction(db, actor, userIdOfClient(clientId));
   const until = new Date(now.getTime() + Math.min(minutes, 60 * 24 * 30) * 60_000);
   await db
     .insert(chatMutes)
-    .values({ clientId, until, createdBy: actor.id })
-    .onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor.id } });
+    .values({ clientId, until, createdBy: actor!.id })
+    .onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor!.id } });
+  await recordAudit(db, { userId: actor!.id, action: "chat.mute", entity: "chat", entityId: clientId, diff: { minutes } });
 }
 
 /* ───────────── Pedidos de canciones ───────────── */
@@ -275,4 +281,11 @@ export async function listRequestsAdmin(db: Db, actor: Actor | null, q: { status
 export async function setRequestStatus(db: Db, actor: Actor | null, id: string, status: RequestStatus): Promise<void> {
   assertCan(actor, "studio:update");
   await db.update(songRequests).set({ status, handledBy: actor.id, handledAt: new Date() }).where(eq(songRequests.id, id));
+}
+
+/** Autor de un mensaje de la sala, para moderar a partir de él sin exponer identificadores al navegador. */
+export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: string; userId: string | null }> {
+  const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId }).from(messages).where(and(eq(messages.conversationId, GENERAL_ID), eq(messages.seq, seq)));
+  if (!m) throw new DomainError("not_found", "Ese mensaje ya no existe.");
+  return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId) };
 }

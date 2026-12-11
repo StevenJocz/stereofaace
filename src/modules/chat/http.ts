@@ -3,7 +3,8 @@ import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { sameOrigin } from "@/lib/csrf";
 import { rateLimit } from "@/lib/rate-limit";
-import type { Actor } from "@/lib/rbac";
+import { ForbiddenError, type Actor } from "@/lib/rbac";
+import { banUser, listSanctioned, setChatRole, unbanUser } from "./moderation";
 import { guarded, reply } from "@/modules/studio/http";
 import type { SessionUser } from "@/modules/users/auth";
 import { flagUserGif, listSharedGifs, listUserGifs, removeUserGif, uploadUserGif } from "./user-gifs";
@@ -16,10 +17,12 @@ import {
   listMessagesAdmin,
   listRequestsAdmin,
   listRequestsPublic,
+  messageAuthor,
   muteClient,
   postMessage,
   saveChatConfig,
   setRequestStatus,
+  setSpeakersOnly,
   type RequestStatus,
 } from "./service";
 
@@ -30,13 +33,14 @@ function tooFast(retryAfterMs: number, message: string): Response {
   return Response.json({ error: message }, { status: 429, headers: { ...NO_STORE, "retry-after": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } });
 }
 
-const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden"]);
+const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden", "chat_protected"]);
 
 /** Errores esperables del chat público → respuestas claras; lo inesperado se registra y no se detalla. */
 async function publicGuard(work: () => Promise<Response>): Promise<Response> {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof ForbiddenError) return json({ error: "No tienes permiso para moderar." }, 403);
     if (error instanceof ZodError) return json({ error: error.issues[0]?.message ?? "Datos no válidos." }, 400);
     if (error instanceof DomainError) return json({ error: error.message, code: error.code }, FORBIDDEN_CODES.has(error.code) ? 403 : 400);
     console.error("[chat]", error);
@@ -108,6 +112,61 @@ export function publicRequestPost(db: Db, body: unknown, ip: string, user: Sessi
     if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados pedidos desde tu conexión. Espera un momento.");
     const r = await createRequest(db, { clientId: id.clientId, nickname: id.nickname, title: str(b.title), artist: str(b.artist) || undefined, note: str(b.note) || undefined });
     return json(r, r.duplicate ? 200 : 201);
+  });
+}
+
+/* ───────────── Moderación desde el chat ───────────── */
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const clientOf = (userId: string) => `u${userId.replace(/-/g, "")}`;
+
+/** GET: personas sancionadas. POST: borrar, silenciar, expulsar, readmitir, nombrar y «solo altavoces». */
+export function chatModerateHandler(db: Db, user: SessionUser | null, request: Request): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (request.method === "GET") return json({ people: await listSanctioned(db, user) });
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(await request.json().catch(() => null));
+    if (!b) return json({ error: "Petición no válida." }, 400);
+    const bad = () => json({ error: "Datos no válidos." }, 400);
+    const author = () => messageAuthor(db, typeof b.messageId === "number" && Number.isInteger(b.messageId) ? b.messageId : -1);
+    const account = async () => {
+      const a = await author();
+      if (!a.userId) throw new DomainError("not_found", "Ese mensaje no pertenece a una cuenta.");
+      return a.userId;
+    };
+    switch (b.action) {
+      case "delete":
+        if (typeof b.messageId !== "number") return bad();
+        await deleteMessage(db, user, b.messageId);
+        break;
+      case "mute":
+        if (typeof b.minutes !== "number" || !(b.minutes > 0)) return bad();
+        await muteClient(db, user, (await author()).clientId, b.minutes);
+        break;
+      case "ban":
+        await banUser(db, user, await account());
+        break;
+      case "unban":
+        if (!UUID.test(str(b.userId))) return bad();
+        await unbanUser(db, user, str(b.userId));
+        break;
+      case "unmute":
+        if (!UUID.test(str(b.userId))) return bad();
+        await muteClient(db, user, clientOf(str(b.userId)), 0);
+        break;
+      case "role":
+        if (b.role !== null && b.role !== "moderator" && b.role !== "speaker") return bad();
+        await setChatRole(db, user, await account(), b.role);
+        break;
+      case "speakersOnly":
+        if (typeof b.value !== "boolean") return bad();
+        await setSpeakersOnly(db, user, b.value);
+        break;
+      default:
+        return bad();
+    }
+    return json({ ok: true });
   });
 }
 

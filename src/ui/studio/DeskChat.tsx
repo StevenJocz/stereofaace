@@ -137,8 +137,11 @@ export function ChatModPanel({ feed, refresh, dropMessage }: { feed: DeskFeed; r
   };
   const mute = async (m: AdminMessage) => {
     if (!window.confirm(`¿Silenciar a ${m.nickname} durante 1 hora? También se borrará su mensaje.`)) return;
+    if (!(await act({ action: "mute", clientId: m.clientId, minutes: 60 }))) {
+      window.alert(`No se pudo silenciar a ${m.nickname}: puede ser del equipo.`);
+      return;
+    }
     dropMessage(m.id);
-    await act({ action: "mute", clientId: m.clientId, minutes: 60 });
     await act({ action: "delete", id: m.id });
   };
   const setConfig = async (c: ChatConfig) => {
