@@ -145,6 +145,7 @@ export function chatModerateHandler(db: Db, user: SessionUser | null, request: R
     const room = async () => (await roomOf(db, b.room, user)).id;
     /** Cuenta y sala sobre las que se actúa: las del mensaje, o la sala indicada y un @usuario. */
     const target = async () => {
+      if (UUID.test(str(b.userId))) return { roomId: await room(), userId: str(b.userId) };
       if (typeof b.username === "string") return { roomId: await room(), userId: await userIdByUsername(db, b.username) };
       const a = await author();
       if (!a.userId) throw new DomainError("not_found", "Ese mensaje no pertenece a una cuenta.");

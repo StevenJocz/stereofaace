@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Person } from "@/modules/chat/presence";
 import type { PublicMessage } from "@/modules/chat/service";
 import { applyHello, mergeMessages, type ChatConfig, type Me, type MessagesResponse, type Viewer } from "./chat-client";
 
-type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null };
+type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null; people: Person[]; online: number };
 
 const RETRY_MS = 15_000;
 
@@ -17,6 +18,7 @@ export function useChatStream(open: boolean, room = "general") {
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [gone, setGone] = useState(false);
+  const [presence, setPresence] = useState<{ people: Person[]; online: number }>({ people: [], online: 0 });
   const lastRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -39,9 +41,11 @@ export function useChatStream(open: boolean, room = "general") {
         setSpeakersOnly(d.speakersOnly);
         setViewer(d.viewer);
         setMe(d.me);
+        setPresence({ people: d.people, online: d.online });
         if (first) setHasMore(d.hasMore);
         setMessages((cur) => applyHello(d.reset ? [] : cur, d.messages, d.removed));
       });
+      on<{ people: Person[]; online: number }>("presence", setPresence);
       on<PublicMessage>("message", (m) => {
         seen(m.id);
         setMessages((cur) => mergeMessages(cur, [m]));
@@ -86,5 +90,5 @@ export function useChatStream(open: boolean, room = "general") {
 
   const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
 
-  return { config, speakersOnly, viewer, me, messages, hasMore, gone, loadOlder, addLocal };
+  return { config, speakersOnly, viewer, me, messages, hasMore, gone, ...presence, loadOlder, addLocal };
 }

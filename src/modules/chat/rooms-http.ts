@@ -7,6 +7,7 @@ import { ForbiddenError } from "@/lib/rbac";
 import type { SessionUser } from "@/modules/users/auth";
 import { block, listBlocked, unblock } from "./blocks";
 import { profileCard } from "./cards";
+import { lobbyData } from "./lobby";
 import { closeMessageReport, listMessageReports, reportMessage } from "./reports";
 import type { Target } from "./targets";
 
@@ -45,6 +46,10 @@ function targetOf(message: unknown, username: unknown): Target {
   const seq = Number(message);
   if (Number.isInteger(seq) && seq > 0) return { message: seq };
   throw new DomainError("bad_target", "Falta decir de quién se trata.");
+}
+
+export function lobbyHandler(db: Db, user: SessionUser | null): Promise<Response> {
+  return guard(async () => json(await lobbyData(db, user?.id ?? null)));
 }
 
 export function profileHandler(db: Db, user: SessionUser | null, request: Request): Promise<Response> {
