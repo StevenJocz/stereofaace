@@ -1,19 +1,26 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac";
+import { removeStoredMedia, storeBytesAtomically } from "@/modules/media/storage";
 import { users } from "@/modules/users/schema";
 import { recordAudit } from "@/modules/users/audit";
 import { assertMaySanction, assertModerator, chatPowers, isRoomRole, userIdOfClient, type ChatPowers, type ChatRole } from "./roles";
 import { siteSettings } from "@/modules/settings/schema";
 import { gifByKey } from "./gifs";
+import { MEDIA_ROOT } from "@/modules/media/service";
+import { pruneRoomMessages } from "./retention";
+import { stickerUsable } from "./stickers";
+import { decodeStyle, encodeStyle, getStyle, type ChatStyle } from "./style";
+import { isIpMuted, lastIpHash, muteIp, purgeIps, unmuteIp } from "./ip-mutes";
 import { gifUsable } from "./user-gifs";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { blockedIds } from "./blocks";
 import { GENERAL_ID } from "./conversations";
 import { publish } from "./hub";
-import { chatMembers, chatMutes, conversations, messages, roomMembers, songRequests } from "./schema";
+import { chatMedia, chatMembers, chatMutes, conversations, messages, roomMembers, songRequests } from "./schema";
 
 const KEY = "chat";
 const MAX_PENDING_PER_CLIENT = 3;
@@ -25,22 +32,26 @@ const nickname = z.string().trim().regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M} _.'’-]
 export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|co|io|me|ly|xyz|info|app|link|gl|cc|tv)\b|\bwa\.me\b|\bt\.me\b)/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** Largo máximo de un mensaje del chat. */
+export const MAX_MESSAGE_CHARS = 200;
+
 const messageSchema = z
   .object({
     nickname,
     text: z.string().optional(),
     gif: z.string().optional(),
+    hasAttachment: z.boolean().optional(),
   })
-  .transform((v) => ({ nickname: v.nickname, body: clean(v.text ?? ""), gif: v.gif ?? null }))
+  .transform((v) => ({ nickname: v.nickname, body: clean(v.text ?? ""), gif: v.gif ?? null, hasAttachment: v.hasAttachment === true }))
   .superRefine((v, ctx) => {
     if (v.gif !== null && !gifByKey(v.gif) && !/^u:[0-9a-f-]{36}$/i.test(v.gif)) ctx.addIssue({ code: "custom", path: ["gif"], message: "GIF no válido" });
-    if (v.body === "" && v.gif === null) ctx.addIssue({ code: "custom", path: ["text"], message: "Escribe un mensaje" });
-    if (v.body.length > 1000) ctx.addIssue({ code: "custom", path: ["text"], message: "Máximo 1000 caracteres" });
+    if (v.body === "" && v.gif === null && !v.hasAttachment) ctx.addIssue({ code: "custom", path: ["text"], message: "Escribe un mensaje" });
+    if (v.body.length > MAX_MESSAGE_CHARS) ctx.addIssue({ code: "custom", path: ["text"], message: `Máximo ${MAX_MESSAGE_CHARS} caracteres` });
     if (LINK.test(v.body)) ctx.addIssue({ code: "custom", path: ["text"], message: "No se permiten enlaces en el chat" });
   })
   .transform((v) => ({ nickname: v.nickname, body: v.body === "" ? null : v.body, gif: v.gif }));
 
-export function validateMessage(raw: { nickname: string; text?: string; gif?: string }) {
+export function validateMessage(raw: { nickname: string; text?: string; gif?: string; hasAttachment?: boolean }) {
   return messageSchema.parse(raw);
 }
 
@@ -131,31 +142,51 @@ export async function chatIdentity(db: Db, user: { id: string; name: string }): 
 
 /* ───────────── Mensajes ───────────── */
 
-export type PublicMessage = { id: number; kind: "message" | "request" | "announcement"; role: Exclude<ChatRole, "member"> | null; nickname: string; verified: boolean; body: string | null; artist: string | null; note: string | null; gif: string | null; at: string; mine: boolean };
+export type PublicMessage = { id: number; kind: "message" | "request" | "announcement"; role: Exclude<ChatRole, "member"> | null; nickname: string; verified: boolean; body: string | null; artist: string | null; note: string | null; gif: string | null; /** «yt:<id>» o «img|voice|draw:<id>» */ attachment: string | null; /** Escribió sin cuenta */ guest: boolean; /** Colores elegidos por quien lo escribió */ style: ChatStyle | null; at: string; mine: boolean };
 export type AdminMessage = PublicMessage & { clientId: string };
 
 export async function postMessage(
   db: Db,
-  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean; announce?: boolean; roomId?: string },
+  input: { clientId: string; nickname: string; text?: string; gif?: string; userId?: string; verified?: boolean; announce?: boolean; roomId?: string; ipHash?: string; attachment?: { kind: "yt"; videoId: string } | { kind: "sticker"; id: string } | { kind: "img" | "voice" | "draw"; bytes: Uint8Array; mime: string; root: string } },
   now: Date = new Date(),
 ): Promise<PublicMessage> {
   const cfg = await getChatConfig(db);
   if (!cfg.enabled) throw new DomainError("chat_off", "El chat está apagado en este momento.");
-  const v = validateMessage(input);
+  const v = validateMessage({ ...input, hasAttachment: input.attachment !== undefined });
   const roomId = input.roomId ?? GENERAL_ID;
   const [room] = await db.select({ kind: conversations.kind, archivedAt: conversations.archivedAt }).from(conversations).where(eq(conversations.id, roomId));
   if (room?.kind !== "room" || room.archivedAt) throw new DomainError("not_found", "Esa sala no existe.");
   if (v.gif?.startsWith("u:") && !(await gifUsable(db, v.gif))) throw new DomainError("bad_gif", "Ese GIF ya no está disponible.");
   await assertNotMuted(db, input.clientId, now, roomId);
   const account = await accountOf(db, input.userId, roomId);
+  // Silencio por conexión: lo evita quien recarga o cambia de nombre. El equipo no lo sufre aunque comparta red.
+  if (input.ipHash && !account?.powers.canModerate && (await isIpMuted(db, input.ipHash, now))) throw new DomainError("chat_muted", "El equipo silenció este chat para ti por un rato.");
   if (input.announce && !account?.powers.canAnnounce) throw new DomainError("chat_forbidden", "No puedes publicar anuncios.");
   if (!account?.powers.canSpeakRestricted && (await getSpeakersOnly(db, roomId))) throw new DomainError("chat_restricted", "Ahora solo escriben los altavoces.");
-  const [row] = await db
-    .insert(messages)
-    .values({ conversationId: roomId, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, createdAt: now })
-    .returning();
-  publish({ type: "message", roomId, message: toPublic(row, false), clientId: row.clientId });
-  return toPublic(row, true);
+  const style = account?.id ? await getStyle(db, account.id) : null;
+  const att = input.attachment;
+  if (att?.kind === "yt" && !/^[\w-]{11}$/.test(att.videoId)) throw new DomainError("bad_media", "Ese video de YouTube no es válido.");
+  if (att?.kind === "sticker" && !(await stickerUsable(db, att.id))) throw new DomainError("bad_media", "Ese sticker ya no está disponible.");
+  const file = att && att.kind !== "yt" && att.kind !== "sticker" ? att : null;
+  const mediaId = file ? randomUUID() : null;
+  const attachment = att?.kind === "yt" ? `yt:${att.videoId}` : att?.kind === "sticker" ? `sticker:${att.id}` : file ? `${file.kind}:${mediaId}` : null;
+  if (file) await storeBytesAtomically(file.root, mediaId!, file.bytes);
+  try {
+    const [row] = await db.transaction(async (tx) => {
+      if (file) await tx.insert(chatMedia).values({ id: mediaId!, conversationId: roomId, authorId: account?.id, kind: file.kind, mime: file.mime, bytes: file.bytes.byteLength, createdAt: now });
+      return tx
+        .insert(messages)
+        .values({ conversationId: roomId, authorId: account?.id, authorRole: badge(account?.powers), kind: input.announce ? "announcement" : "message", clientId: input.clientId, nickname: v.nickname, verified: input.verified === true, body: v.body, gif: v.gif, attachment, ipHash: input.ipHash ?? null, style: encodeStyle(style), createdAt: now })
+        .returning();
+    });
+    publish({ type: "message", roomId, message: toPublic(row, false), clientId: row.clientId });
+    void purgeIps(db, now, false).catch(() => undefined);
+    await pruneRoomMessages(db, roomId, file?.root ?? MEDIA_ROOT).catch(() => undefined);
+    return toPublic(row, true);
+  } catch (error) {
+    if (file) await removeStoredMedia(file.root, mediaId!).catch(() => undefined);
+    throw error;
+  }
 }
 
 type MessageRow = typeof messages.$inferSelect;
@@ -169,6 +200,9 @@ const toPublic = (r: MessageRow, mine: boolean): PublicMessage => ({
   artist: r.artist,
   note: r.note,
   gif: r.gif,
+  attachment: r.attachment,
+  guest: /^g[0-9a-f]{32}$/.test(r.clientId),
+  style: decodeStyle(r.style),
   at: r.createdAt.toISOString(),
   mine,
 });
@@ -223,7 +257,7 @@ export async function deleteMessage(db: Db, actor: Actor | null, seq: number): P
 }
 
 /** Silencia en una sala por `minutes` minutos; 0 levanta el silencio. */
-export async function muteClient(db: Db, actor: Actor | null, clientId: string, minutes: number, now: Date = new Date(), roomId: string = GENERAL_ID): Promise<void> {
+export async function muteClient(db: Db, actor: Actor | null, clientId: string, minutes: number, now: Date = new Date(), roomId: string = GENERAL_ID, ipHash?: string | null): Promise<void> {
   const mine = await assertModerator(db, actor, roomId);
   const userId = userIdOfClient(clientId);
   if (!clientId || clientId.length > 80) throw new DomainError("bad_client", "Identificador no válido.");
@@ -232,6 +266,8 @@ export async function muteClient(db: Db, actor: Actor | null, clientId: string, 
     if (userId) await db.update(roomMembers).set({ mutedUntil: null }).where(and(eq(roomMembers.conversationId, roomId), eq(roomMembers.userId, userId)));
     // Los silencios antiguos valen en todas las salas: solo los levanta General o un administrador.
     if (roomId === GENERAL_ID || mine.role === "admin") await db.delete(chatMutes).where(eq(chatMutes.clientId, clientId));
+    const ip = ipHash ?? (await lastIpHash(db, clientId));
+    if (ip) await unmuteIp(db, ip);
     await recordAudit(db, { userId: actor!.id, action: "chat.unmute", entity: "chat", entityId: clientId });
     publish({ type: "me", clientId });
     return;
@@ -243,7 +279,8 @@ export async function muteClient(db: Db, actor: Actor | null, clientId: string, 
   } else {
     await db.insert(chatMutes).values({ clientId, until, createdBy: actor!.id }).onConflictDoUpdate({ target: chatMutes.clientId, set: { until, createdBy: actor!.id } });
   }
-  await recordAudit(db, { userId: actor!.id, action: "chat.mute", entity: "chat", entityId: clientId, diff: { minutes } });
+  if (ipHash) await muteIp(db, ipHash, minutes, actor!.id, now);
+  await recordAudit(db, { userId: actor!.id, action: "chat.mute", entity: "chat", entityId: clientId, diff: { minutes, byConnection: Boolean(ipHash) } });
   publish({ type: "me", clientId });
 }
 
@@ -310,10 +347,10 @@ export async function setRequestStatus(db: Db, actor: Actor | null, id: string, 
 }
 
 /** Autor de un mensaje de la sala, para moderar a partir de él sin exponer identificadores al navegador. */
-export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: string; userId: string | null; roomId: string }> {
-  const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId, roomId: messages.conversationId }).from(messages).where(and(eq(messages.seq, seq), inARoom(db)));
+export async function messageAuthor(db: Db, seq: number): Promise<{ clientId: string; userId: string | null; roomId: string; ipHash: string | null }> {
+  const [m] = await db.select({ clientId: messages.clientId, authorId: messages.authorId, roomId: messages.conversationId, ipHash: messages.ipHash }).from(messages).where(and(eq(messages.seq, seq), inARoom(db)));
   if (!m) throw new DomainError("not_found", "Ese mensaje ya no existe.");
-  return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId), roomId: m.roomId };
+  return { clientId: m.clientId, userId: m.authorId ?? userIdOfClient(m.clientId), roomId: m.roomId, ipHash: m.ipHash };
 }
 
 /** Los últimos borrados de la sala: quien reconecta los quita de su pantalla. */

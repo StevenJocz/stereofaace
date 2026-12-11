@@ -41,10 +41,10 @@ describe("validateMessage", () => {
   it("el nombre tiene de 2 a 40 caracteres sin símbolos raros", () => {
     for (const nickname of ["A", "x".repeat(41), "<script>", "ana@mail.com"]) expect(() => validateMessage({ nickname, text: "hola" })).toThrow(ZodError);
   });
-  it("el texto no puede estar vacío ni pasar de 1000 caracteres", () => {
+  it("el texto no puede estar vacío ni pasar de 200 caracteres", () => {
     expect(() => validateMessage({ nickname: "Ana", text: "   " })).toThrow(ZodError);
-    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1001) })).toThrow(ZodError);
-    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(1000) })).not.toThrow();
+    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(201) })).toThrow(ZodError);
+    expect(() => validateMessage({ nickname: "Ana", text: "a".repeat(200) })).not.toThrow();
   });
   it("no se permiten enlaces (anti-spam)", () => {
     for (const text of ["mira https://malo.example/x", "entra a www.malo.com", "visita malo.com/promo", "wa.me/57300"]) {

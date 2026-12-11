@@ -40,7 +40,7 @@ describe("chat público", () => {
     expect(r.status).toBe(200);
     const j = await r.json();
     expect(j.config).toEqual({ enabled: true, requestsEnabled: true });
-    expect(j.viewer).toEqual({ signedIn: true, nickname: "Ana" });
+    expect(j.viewer).toEqual({ signedIn: true, nickname: "Ana", style: null });
     expect(j.messages[0]).toMatchObject({ nickname: "Ana", body: "hola", mine: true });
   });
 

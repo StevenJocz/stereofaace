@@ -4,9 +4,18 @@ import { DomainError } from "@/lib/errors";
 import { sameOrigin } from "@/lib/csrf";
 import { rateLimit } from "@/lib/rate-limit";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
+import { mediaIdOf, parseYoutubeId, prepareMedia, readChatMedia, type MediaKind } from "./attachments";
+import { createGuest, guestCookie, type Guest } from "./guests";
+import { ipHash } from "./ip-mutes";
+import { roomFullFor, MAX_ROOM_USERS } from "./presence";
+import { publish } from "./hub";
+import { setStatus, type PresenceStatus } from "./presence";
+import { answerCameraRequest, cameraState, endCameraAccess, requestCamera, setCameraOn } from "./cameras";
+import { getStyle, saveStyle, validateStyle } from "./style";
+import { flagSticker, listStickers, readSticker, removeSticker, setFavorite, uploadSticker } from "./stickers";
 import { getRoom } from "./rooms";
 import { banUser, listSanctioned, listTeam, setRoomRole, unbanUser, userIdByUsername } from "./moderation";
-import { isRoomRole } from "./roles";
+import { chatPowers, isRoomRole } from "./roles";
 import { guarded, reply } from "@/modules/studio/http";
 import type { SessionUser } from "@/modules/users/auth";
 import { flagUserGif, listSharedGifs, listUserGifs, removeUserGif, uploadUserGif } from "./user-gifs";
@@ -36,7 +45,7 @@ function tooFast(retryAfterMs: number, message: string): Response {
   return Response.json({ error: message }, { status: 429, headers: { ...NO_STORE, "retry-after": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } });
 }
 
-const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden", "chat_protected"]);
+const FORBIDDEN_CODES = new Set(["chat_off", "chat_muted", "requests_off", "chat_banned", "chat_restricted", "chat_forbidden", "chat_protected", "not_in_room"]);
 
 /** Errores esperables del chat público → respuestas claras; lo inesperado se registra y no se detalla. */
 async function publicGuard(work: () => Promise<Response>): Promise<Response> {
@@ -58,11 +67,11 @@ const AUTH_REQUIRED = { error: "Regístrate gratis o entra a tu cuenta para part
 const authRequired = () => json(AUTH_REQUIRED, 401);
 
 /** Lo que el panel necesita saber de quien mira: si tiene cuenta y con qué apodo escribiría. */
-export async function viewerOf(db: Db, user: SessionUser | null): Promise<{ signedIn: boolean; nickname: string | null; clientId: string | null }> {
-  if (!user) return { signedIn: false, nickname: null, clientId: null };
+export async function viewerOf(db: Db, user: SessionUser | null, guest: Guest | null = null): Promise<{ signedIn: boolean; nickname: string | null; clientId: string | null; guest?: boolean; style?: { text: string; bubble: string } | null }> {
+  if (!user) return guest ? { signedIn: false, nickname: guest.nickname, clientId: guest.clientId, guest: true } : { signedIn: false, nickname: null, clientId: null };
   try {
     const id = await chatIdentity(db, user);
-    return { signedIn: true, nickname: id.nickname, clientId: id.clientId };
+    return { signedIn: true, nickname: id.nickname, clientId: id.clientId, style: await getStyle(db, user.id) };
   } catch {
     return { signedIn: true, nickname: null, clientId: null }; // cuenta suspendida del chat
   }
@@ -75,28 +84,206 @@ const cursor = (v: string | null) => (v !== null && /^\d{1,15}$/.test(v) ? Numbe
 
 /* ───────────── Público ───────────── */
 
-export function publicChatGet(db: Db, q: { after: string | null; before?: string | null; user: SessionUser | null; room?: string | null }): Promise<Response> {
+export function publicChatGet(db: Db, q: { after: string | null; before?: string | null; user: SessionUser | null; guest?: Guest | null; room?: string | null }): Promise<Response> {
   return publicGuard(async () => {
     const room = await roomOf(db, q.room, q.user);
-    const viewer = await viewerOf(db, q.user);
+    const viewer = await viewerOf(db, q.user, q.guest ?? null);
     const [config, list] = await Promise.all([getChatConfig(db), listMessages(db, { roomId: room.id, viewerId: q.user?.id, after: cursor(q.after), before: cursor(q.before ?? null), clientId: viewer.clientId ?? undefined })]);
-    return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname } });
+    return json({ config, ...list, viewer: { signedIn: viewer.signedIn, nickname: viewer.nickname, ...(viewer.guest ? { guest: true } : {}), ...(viewer.style !== undefined ? { style: viewer.style } : {}) } });
   });
 }
 
-export function publicChatPost(db: Db, body: unknown, ip: string, user: SessionUser | null): Promise<Response> {
+export function publicChatPost(db: Db, body: unknown, ip: string, user: SessionUser | null, guest: Guest | null = null): Promise<Response> {
   return publicGuard(async () => {
-    if (!user) return authRequired();
+    if (!user && !guest) return authRequired();
     const b = asObj(body);
     if (!b) return json({ error: "Petición no válida." }, 400);
-    const id = await chatIdentity(db, user);
-    const byClient = rateLimit(`chat:c:${id.clientId}`, 1, 2000);
+    // Un invitado solo escribe texto: GIF, video y anuncios piden cuenta.
+    if (!user && (str(b.gif) || str(b.youtube) || str(b.sticker) || b.announce === true)) return json({ error: "Para enviar eso necesitas una cuenta. Regístrate gratis.", code: "auth_required" }, 401);
+    const id = user ? await chatIdentity(db, user) : { clientId: guest!.clientId, nickname: guest!.nickname, verified: false };
+    const byClient = rateLimit(`chat:c:${id.clientId}`, 1, user ? 2000 : 3000);
     if (!byClient.ok) return tooFast(byClient.retryAfterMs, "Vas muy rápido: espera un par de segundos.");
     const byIp = rateLimit(`chat:ip:${ip}`, 15, 30_000);
     if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados mensajes desde tu conexión. Espera un momento.");
     const room = await roomOf(db, b.room, user);
-    const m = await postMessage(db, { roomId: room.id, clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, text: str(b.text) || undefined, gif: str(b.gif) || undefined, announce: b.announce === true });
+    // Sala llena: no se escribe sin estar dentro (el equipo sí puede).
+    if (roomFullFor(room.id, user?.id ?? guest!.clientId) && !(user && (await chatPowers(db, user, room.id)).canModerate)) return json({ error: `La sala está llena (${MAX_ROOM_USERS} personas). Inténtalo en un rato o entra a otra sala.`, code: "room_full" }, 403);
+    const videoId = str(b.youtube) ? parseYoutubeId(str(b.youtube)) : null;
+    if (str(b.youtube) && !videoId) return json({ error: "Pega un enlace de YouTube válido." }, 400);
+    const m = await postMessage(db, { roomId: room.id, clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user?.id, ipHash: ipHash(ip), text: str(b.text) || undefined, gif: str(b.gif) || undefined, announce: b.announce === true, attachment: videoId ? { kind: "yt", videoId } : str(b.sticker) ? { kind: "sticker", id: str(b.sticker) } : undefined });
     return json({ message: m }, 201);
+  });
+}
+
+/** Crea un invitado: POST {nickname}. Pone la cookie; el nombre debe estar libre. */
+export function chatGuestHandler(db: Db, request: Request, body: unknown, ip: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(body);
+    if (!b) return json({ error: "Petición no válida." }, 400);
+    const byIp = rateLimit(`chat:guest:${ip}`, 8, 3600_000);
+    if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados intentos. Espera un rato.");
+    const { token, guest } = await createGuest(db, str(b.nickname));
+    return Response.json({ viewer: { signedIn: false, nickname: guest.nickname, guest: true } }, { status: 201, headers: { ...NO_STORE, "set-cookie": guestCookie(token) } });
+  });
+}
+
+/** Colores de letra y burbuja de quien escribe: `{ text, bubble }` o `{ reset: true }`. Solo con cuenta. */
+export function chatStyleHandler(db: Db, request: Request, body: unknown, user: SessionUser | null, ip: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(body);
+    if (!b) return json({ error: "Petición no válida." }, 400);
+    const limit = rateLimit(`chat:style:${user.id}:${ip}`, 20, 60_000);
+    if (!limit.ok) return tooFast(limit.retryAfterMs, "Demasiados cambios. Espera un momento.");
+    if (b.reset === true) {
+      await saveStyle(db, user.id, null);
+      return json({ style: null });
+    }
+    const style = validateStyle(b.text, b.bubble);
+    if (!style) return json({ error: "Elige colores válidos y que el texto se lea bien sobre el fondo." }, 400);
+    await saveStyle(db, user.id, style);
+    return json({ style });
+  });
+}
+
+/** Imagen, nota de voz o dibujo: POST multipart («file», «kind», «room», «text» opcional). Mismas reglas que un mensaje. */
+export function chatMediaPostHandler(db: Db, user: SessionUser | null, request: Request, ip: string, root: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const id = await chatIdentity(db, user);
+    const byClient = rateLimit(`chat:media:c:${id.clientId}`, 1, 4000);
+    if (!byClient.ok) return tooFast(byClient.retryAfterMs, "Espera unos segundos antes de enviar otro archivo.");
+    const byHour = rateLimit(`chat:media:h:${id.clientId}`, 40, 3600_000);
+    if (!byHour.ok) return tooFast(byHour.retryAfterMs, "Enviaste muchos archivos seguidos. Espera un rato.");
+    const byIp = rateLimit(`chat:media:ip:${ip}`, 30, 60_000);
+    if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados archivos desde tu conexión. Espera un momento.");
+    const declared = Number(request.headers.get("content-length") ?? "NaN");
+    if (!Number.isFinite(declared)) return json({ error: "Falta el tamaño del contenido." }, 411);
+    if (declared > 2 * 1024 * 1024) return json({ error: "El archivo supera el máximo de 1,8 MB." }, 413);
+    const form = await request.formData().catch(() => null);
+    if (!form) return json({ error: "Cuerpo no válido." }, 400);
+    const kind = String(form.get("kind") ?? "");
+    const file = form.get("file");
+    if (!(["img", "voice", "draw"] as string[]).includes(kind) || !(file instanceof File) || file.size === 0) return json({ error: "Elige un archivo." }, 400);
+    const room = await roomOf(db, String(form.get("room") ?? ""), user);
+    const text = form.get("text");
+    const media = await prepareMedia(kind as MediaKind, file);
+    const m = await postMessage(db, { roomId: room.id, clientId: id.clientId, nickname: id.nickname, verified: id.verified, userId: user.id, ipHash: ipHash(ip), text: typeof text === "string" && text ? text : undefined, attachment: { ...media, root } });
+    return json({ message: m }, 201);
+  });
+}
+
+/** Sirve el archivo de un mensaje (sin caché: al borrarse o bloquearse deja de verse). */
+export async function chatMediaGetHandler(db: Db, user: SessionUser | null, attachmentId: string, root: string): Promise<Response> {
+  const file = mediaIdOf(`img:${attachmentId}`) ? await readChatMedia(db, attachmentId, user?.id ?? null, root).catch(() => null) : null;
+  if (!file) return new Response(null, { status: 404 });
+  return new Response(new Uint8Array(file.bytes), {
+    headers: { "content-type": file.mime, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+  });
+}
+
+const STATUSES: readonly string[] = ["online", "busy", "away"];
+
+/** Estado de presencia propio: POST {room, status?: online|busy|away, idle?: boolean}. Solo cuentas. */
+export function chatStatusHandler(db: Db, user: SessionUser | null, request: Request, ip: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(await request.json().catch(() => null));
+    if (!b) return json({ error: "Petición no válida." }, 400);
+    const status = b.status === undefined ? undefined : typeof b.status === "string" && STATUSES.includes(b.status) ? (b.status as PresenceStatus) : null;
+    const idle = b.idle === undefined ? undefined : typeof b.idle === "boolean" ? b.idle : null;
+    if (status === null || idle === null || (status === undefined && idle === undefined)) return json({ error: "Datos no válidos." }, 400);
+    const byUser = rateLimit(`chat:status:${user.id}`, 60, 60_000);
+    if (!byUser.ok) return tooFast(byUser.retryAfterMs, "Demasiados cambios seguidos. Espera un momento.");
+    const byIp = rateLimit(`chat:status:ip:${ip}`, 300, 60_000);
+    if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiados cambios desde tu conexión. Espera un momento.");
+    const room = await roomOf(db, b.room, user);
+    if (!setStatus(room.id, user.id, { status, idle })) throw new DomainError("not_in_room", "Entra a la sala para cambiar tu estado.");
+    publish({ type: "presence", roomId: room.id });
+    return json({ ok: true });
+  });
+}
+
+/** Solicitudes de cámara. GET ?room → estado; POST {action: request|accept|reject|end, room, username|id}. Solo cuentas. */
+export function chatCamerasHandler(db: Db, user: SessionUser | null, request: Request, ip: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (request.method === "GET") {
+      const room = await roomOf(db, new URL(request.url).searchParams.get("room"), user);
+      return json(await cameraState(db, room.id, user.id));
+    }
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    const b = asObj(await request.json().catch(() => null));
+    if (!b) return json({ error: "Petición no válida." }, 400);
+    const room = await roomOf(db, b.room, user);
+    switch (b.action) {
+      case "request": {
+        if (typeof b.username !== "string") return json({ error: "Datos no válidos." }, 400);
+        const byUser = rateLimit(`chat:cam:${user.id}`, 20, 60_000);
+        if (!byUser.ok) return tooFast(byUser.retryAfterMs, "Demasiadas solicitudes seguidas. Espera un momento.");
+        const byIp = rateLimit(`chat:cam:ip:${ip}`, 60, 60_000);
+        if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiadas solicitudes desde tu conexión. Espera un momento.");
+        const r = await requestCamera(db, room.id, user.id, await userIdByUsername(db, b.username));
+        return json({ id: r.id, status: r.status }, 201);
+      }
+      case "accept":
+      case "reject":
+        if (typeof b.id !== "string") return json({ error: "Datos no válidos." }, 400);
+        await answerCameraRequest(db, room.id, user.id, b.id, b.action === "accept");
+        return json({ ok: true });
+      case "on":
+      case "off":
+        await setCameraOn(db, room.id, user.id, b.action === "on");
+        return json({ ok: true });
+      case "end":
+        if (typeof b.id !== "string") return json({ error: "Datos no válidos." }, 400);
+        await endCameraAccess(db, room.id, user.id, b.id);
+        return json({ ok: true });
+      default:
+        return json({ error: "Datos no válidos." }, 400);
+    }
+  });
+}
+
+/** Banco de stickers. GET lista (favoritos, banco, míos); POST multipart sube uno; POST JSON {id, favorite} marca favorito; DELETE ?id borra uno propio. */
+export function stickersHandler(db: Db, user: SessionUser | null, request: Request, root: string): Promise<Response> {
+  return publicGuard(async () => {
+    if (!user) return authRequired();
+    if (request.method === "GET") return json(await listStickers(db, user.id));
+    if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
+    if (request.method === "DELETE") {
+      await removeSticker(db, user.id, root, new URL(request.url).searchParams.get("id") ?? "");
+      return json({ ok: true });
+    }
+    if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+      const b = asObj(await request.json().catch(() => null));
+      if (!b || typeof b.id !== "string" || typeof b.favorite !== "boolean") return json({ error: "Datos no válidos." }, 400);
+      if (!rateLimit(`chat:stk:fav:${user.id}`, 60, 60_000).ok) return json({ error: "Demasiados cambios seguidos. Espera un momento." }, 429);
+      await setFavorite(db, user.id, b.id, b.favorite);
+      return json({ ok: true });
+    }
+    await assertNotMuted(db, clientOf(user.id), new Date());
+    const declared = Number(request.headers.get("content-length") ?? "NaN");
+    if (!Number.isFinite(declared)) return json({ error: "Falta el tamaño del contenido." }, 411);
+    if (declared > 700 * 1024) return json({ error: "El sticker supera el máximo de 512 KB." }, 413);
+    if (!rateLimit(`chat:stk:up:${user.id}`, 20, 3600_000).ok) return json({ error: "Subiste muchos stickers seguidos. Espera un rato." }, 429);
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File)) return json({ error: "Elige un sticker." }, 400);
+    return json({ sticker: await uploadSticker(db, user.id, root, file, String(form?.get("name") ?? "")) }, 201);
+  });
+}
+
+/** El archivo de un sticker (cualquiera lo ve en el chat; el equipo puede retirarlo). */
+export async function stickerGetHandler(db: Db, id: string, root: string): Promise<Response> {
+  const file = await readSticker(db, id, root).catch(() => null);
+  if (!file) return new Response(null, { status: 404 });
+  return new Response(new Uint8Array(file.bytes), {
+    headers: { "content-type": file.mime, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
   });
 }
 
@@ -159,7 +346,7 @@ export function chatModerateHandler(db: Db, user: SessionUser | null, request: R
       case "mute": {
         if (typeof b.minutes !== "number" || !(b.minutes > 0)) return bad();
         const a = await author();
-        await muteClient(db, user, a.clientId, b.minutes, new Date(), a.roomId);
+        await muteClient(db, user, a.clientId, b.minutes, new Date(), a.roomId, a.ipHash);
         break;
       }
       case "ban": {
@@ -253,6 +440,10 @@ export function studioChatAction(db: Db, actor: Actor | null, body: unknown): Pr
       case "request":
         if (typeof b.id !== "string" || !["pending", "played", "rejected"].includes(str(b.status))) return reply(400, "Datos no válidos.");
         await setRequestStatus(db, actor, b.id, b.status as RequestStatus);
+        return Response.json({ ok: true });
+      case "sticker-remove":
+        if (typeof b.id !== "string") return reply(400, "Sticker no válido.");
+        await flagSticker(db, actor, b.id);
         return Response.json({ ok: true });
       case "gif-remove":
         if (typeof b.key !== "string") return reply(400, "GIF no válido.");

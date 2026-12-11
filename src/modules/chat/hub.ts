@@ -13,7 +13,11 @@ export type HubEvent =
   /** Cambió a quién bloquea esa persona. */
   | { type: "blocks"; clientId: string }
   /** Entró o salió alguien de la sala, o cambió un rango. */
-  | { type: "presence"; roomId: string };
+  | { type: "presence"; roomId: string }
+  /** Alguien con cuenta abrió la sala: aviso de bienvenida para todos (no se guarda). */
+  | { type: "welcome"; roomId: string; name: string; userId: string }
+  /** Cambió una solicitud de cámara: solo les interesa a estas cuentas. */
+  | { type: "cameras"; userIds: string[] };
 
 type Listener = (e: HubEvent) => void;
 

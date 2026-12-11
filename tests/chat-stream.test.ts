@@ -59,6 +59,8 @@ describe("tiempo real", () => {
     expect(c.res.headers.get("content-type")).toContain("text/event-stream");
     expect(c.res.headers.get("x-accel-buffering")).toBe("no");
     expect((await c.next()).event).toBe("hello");
+    // Al entrar con cuenta, la sala recibe la bienvenida (también quien entró).
+    expect(await c.next()).toMatchObject({ event: "welcome", data: { name: expect.any(String) } });
     const m = await post("en vivo");
     expect(await c.next()).toMatchObject({ event: "message", data: { body: "en vivo", mine: false } });
     await deleteMessage(h.db, admin, m.id);
@@ -75,12 +77,13 @@ describe("tiempo real", () => {
   it("al reconectar llegan todos los perdidos y los borrados", async () => {
     const seen = await post("visto");
     const doomed = await post("se borra estando fuera");
-    for (let i = 0; i < 150; i++) await post(`perdido ${i}`);
+    // Cada sala conserva solo 100 mensajes: 80 perdidos caben junto a lo anterior.
+    for (let i = 0; i < 80; i++) await post(`perdido ${i}`);
     await deleteMessage(h.db, admin, doomed.id);
     const c = await open({ after: seen.id });
     const hello = await c.next();
     const got = (hello.data.messages as unknown as { id: number; body: string }[]).filter((x) => x.body.startsWith("perdido"));
-    expect(got).toHaveLength(150);
+    expect(got).toHaveLength(80);
     expect(hello.data.removed).toContain(doomed.id);
     expect(hello.data.reset).toBe(false);
     c.close();
