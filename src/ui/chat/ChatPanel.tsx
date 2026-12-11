@@ -1,40 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { PublicMessage, PublicRequest } from "@/modules/chat/service";
-import { postJson, type ChatConfig, type Me, type RequestsResponse, type Viewer } from "./chat-client";
-import { Composer } from "./Composer";
-import { MessageList } from "./MessageList";
-import { ModBar } from "./MessageMenu";
+import type { PublicRequest } from "@/modules/chat/service";
+import { postJson, type ChatConfig, type RequestsResponse, type Viewer } from "./chat-client";
 import { AsLine, AuthGate } from "./parts";
-import { useChatStream, type Notice } from "./useChatStream";
 
 const POLL_MS = 3500;
 
-export type ChatTabId = "chat" | "requests";
-type Tab = ChatTabId;
-
-/** Chat público de StereoFace Radio y pedidos de canciones. Solo consulta al servidor mientras está abierto. */
-export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { open: boolean; onClose: () => void; tab?: ChatTabId; onTabChange?: (tab: ChatTabId) => void }) {
-  const [ownTab, setOwnTab] = useState<Tab>("chat");
-  // La pestaña puede venir de fuera (los botones «Chat en vivo» y «Pedir canción» del reproductor) o llevarse dentro.
-  const tab = controlledTab ?? ownTab;
-  const setTab = (t: Tab) => {
-    setOwnTab(t);
-    onTabChange?.(t);
-  };
-  const { config, speakersOnly, viewer, me, messages, hasMore, notices, loadOlder, addLocal } = useChatStream(open);
+/** Pedir canciones al DJ desde el reproductor. El chat con la comunidad vive en las salas (/salas), no aquí. */
+export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [requests, setRequests] = useState<PublicRequest[]>([]);
+  const [config, setConfig] = useState<ChatConfig | null>(null);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
 
-  // Pedidos: sondeo suave solo con su pestaña a la vista (los mensajes llegan en vivo).
+  // Sondeo suave solo con el panel abierto.
   useEffect(() => {
-    if (!open || tab !== "requests") return;
+    if (!open) return;
     let alive = true;
     const pull = async () => {
       if (document.visibilityState === "hidden") return;
       try {
         const q = await fetch("/api/chat/requests", { cache: "no-store" });
-        if (q.ok && alive) setRequests(((await q.json()) as RequestsResponse).requests);
+        if (!q.ok || !alive) return;
+        const d = (await q.json()) as RequestsResponse;
+        setRequests(d.requests);
+        setConfig(d.config);
+        setViewer(d.viewer);
       } catch {
         /* sin red: se reintenta en el siguiente ciclo */
       }
@@ -45,7 +36,7 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
       alive = false;
       clearInterval(t);
     };
-  }, [open, tab]);
+  }, [open]);
 
   // Esc cierra el panel.
   useEffect(() => {
@@ -57,39 +48,15 @@ export function ChatPanel({ open, onClose, tab: controlledTab, onTabChange }: { 
 
   if (!open) return null;
   return (
-    <section id="chat-panel" role="dialog" aria-label="Chat de la radio" className="chat-panel">
+    <section id="chat-panel" role="dialog" aria-label="Pedir una canción" className="chat-panel">
       <header className="chat-head">
-        <div role="tablist" aria-label="Chat" className="flex gap-1.5">
-          <button role="tab" type="button" aria-selected={tab === "chat"} className={tab === "chat" ? "btn btn-accent !px-3 !py-1" : "btn !px-3 !py-1"} onClick={() => setTab("chat")}>
-            Chat
-          </button>
-          <button role="tab" type="button" aria-selected={tab === "requests"} className={tab === "requests" ? "btn btn-accent !px-3 !py-1" : "btn !px-3 !py-1"} onClick={() => setTab("requests")}>
-            Pedir canción
-          </button>
-        </div>
-        <button type="button" className="btn-icon !size-8" onClick={onClose} aria-label="Cerrar el chat">
+        <h2 className="mono text-[0.78rem]">Pedir canción</h2>
+        <button type="button" className="btn-icon !size-8" onClick={onClose} aria-label="Cerrar los pedidos">
           ✕
         </button>
       </header>
-      {tab === "chat" ? (
-        <ChatTab notices={notices} config={config} viewer={viewer} me={me} speakersOnly={speakersOnly} hasMore={hasMore} loadOlder={loadOlder} messages={messages} onSent={addLocal} />
-      ) : (
-        <RequestsTab config={config} viewer={viewer} requests={requests} onCreated={() => void 0} />
-      )}
+      <RequestsTab config={config} viewer={viewer} requests={requests} onCreated={() => void 0} />
     </section>
-  );
-}
-
-function ChatTab({ config, viewer, me, speakersOnly, hasMore, loadOlder, messages, notices, onSent }: { notices: Notice[]; config: ChatConfig | null; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; hasMore: boolean; loadOlder: () => Promise<void>; messages: PublicMessage[]; onSent: (m: PublicMessage) => void }) {
-  if (config && !config.enabled) {
-    return <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>;
-  }
-  return (
-    <>
-      {me?.canModerate && <ModBar speakersOnly={speakersOnly} />}
-      <MessageList messages={messages} me={me} hasMore={hasMore} loadOlder={loadOlder} notices={notices} />
-      <Composer viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={onSent} />
-    </>
   );
 }
 

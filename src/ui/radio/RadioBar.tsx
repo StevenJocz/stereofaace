@@ -6,7 +6,7 @@ import { Art } from "@/ui/Art";
 import { useRadio, type RadioStatus } from "./RadioProvider";
 import { ScheduleModal } from "./ScheduleModal";
 import { OWN_STATION_SLUG, useNowPlayingProgram } from "./useNowPlayingProgram";
-import { ChatPanel, type ChatTabId } from "@/ui/chat/ChatPanel";
+import { ChatPanel } from "@/ui/chat/ChatPanel";
 import { useStationTracks } from "./useStationTracks";
 import { Visualizer } from "./Visualizer";
 import { VinylDisc } from "@/ui/studio/VinylDisc";
@@ -337,7 +337,6 @@ export function RadioBar() {
   const bar = useRef<HTMLElement>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatTab, setChatTab] = useState<ChatTabId>("chat");
   const [shareMsg, setShareMsg] = useState("");
   // La programación solo existe para la emisora propia (StereoFace Radio).
   const program = useNowPlayingProgram(r.current?.slug === OWN_STATION_SLUG);
@@ -397,11 +396,8 @@ export function RadioBar() {
     />
   );
 
-  const openChat = (tab: ChatTabId) => {
-    // Pulsar de nuevo el botón de la pestaña que ya está abierta cierra el panel.
-    setChatOpen((open) => !(open && chatTab === tab));
-    setChatTab(tab);
-  };
+  // «Pedir Canción» abre y cierra su panel; el chat con la comunidad está en las salas.
+  const toggleRequests = () => setChatOpen((open) => !open);
 
   const share = async () => {
     const url = window.location.origin;
@@ -427,7 +423,7 @@ export function RadioBar() {
     <>
       <StationPanel />
       {own && <ScheduleModal open={scheduleOpen} onClose={() => setScheduleOpen(false)} />}
-      {own && <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} tab={chatTab} onTabChange={setChatTab} />}
+      {own && <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} />}
       <section ref={bar} aria-label="StereoFace Radio, en directo" className="radio-bar">
         <div className="wrap">
           <div className="rb-card" data-own={own}>
@@ -548,11 +544,11 @@ export function RadioBar() {
               <>
                 <i className="rb-sep" aria-hidden="true" />
                 <div className="rb-cta">
-                  <button type="button" className="rb-pill rb-pill-chat" onClick={() => openChat("chat")} aria-expanded={chatOpen && chatTab === "chat"} aria-controls="chat-panel">
+                  <Link href="/salas" className="rb-pill rb-pill-chat">
                     <IcoChat />
                     Chat en Vivo
-                  </button>
-                  <button type="button" className="rb-pill rb-pill-req" onClick={() => openChat("requests")} aria-expanded={chatOpen && chatTab === "requests"} aria-controls="chat-panel">
+                  </Link>
+                  <button type="button" className="rb-pill rb-pill-req" onClick={toggleRequests} aria-expanded={chatOpen} aria-controls="chat-panel">
                     <IcoNote />
                     Pedir Canción
                   </button>

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
@@ -73,8 +73,9 @@ export type ChatConfig = { enabled: boolean; requestsEnabled: boolean };
 
 export async function getChatConfig(db: Db): Promise<ChatConfig> {
   const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, KEY));
-  const parsed = z.object({ enabled: z.boolean(), requestsEnabled: z.boolean() }).safeParse(row?.value);
-  return parsed.success ? parsed.data : { enabled: false, requestsEnabled: false };
+  const parsed = z.object({ requestsEnabled: z.boolean() }).safeParse(row?.value);
+  // El chat de las salas está siempre abierto: no depende de que haya un DJ al aire. Solo los pedidos se abren y cierran desde el estudio.
+  return { enabled: true, requestsEnabled: parsed.success ? parsed.data.requestsEnabled : false };
 }
 
 export async function saveChatConfig(db: Db, actor: Actor | null, cfg: ChatConfig): Promise<void> {
@@ -251,7 +252,7 @@ async function loadMessages(db: Db, q: ListQ) {
   const blocked = q.viewerId ? await blockedIds(db, q.viewerId) : [];
   // Lo de las personas bloqueadas no sale de la base (los anuncios sí).
   const visible = blocked.length ? or(isNull(messages.authorId), notInArray(messages.authorId, blocked), eq(messages.kind, "announcement")) : undefined;
-  const base = and(eq(messages.conversationId, q.roomId ?? GENERAL_ID), isNull(messages.deletedAt), visible);
+  const base = and(eq(messages.conversationId, q.roomId ?? GENERAL_ID), isNull(messages.deletedAt), ne(messages.kind, "request"), visible);
   if (q.after !== undefined) {
     const rows = await db.select().from(messages).where(and(base, gt(messages.seq, q.after))).orderBy(asc(messages.seq)).limit(limit);
     return { rows, hasMore: false };
@@ -342,12 +343,7 @@ export async function createRequest(
     .insert(songRequests)
     .values({ clientId: input.clientId, nickname: v.nickname, title: v.title, artist: v.artist || null, note: v.note || null, createdAt: now })
     .returning({ id: songRequests.id });
-  // Tarjeta en el chat: «Fulano pidió Título — Artista» (solo si el chat está abierto y esa persona puede escribir ahora).
-  const account = await accountOf(db, userIdOfClient(input.clientId));
-  if (cfg.enabled && (account?.powers.canSpeakRestricted || !(await getSpeakersOnly(db)))) {
-    const [card] = await db.insert(messages).values({ conversationId: GENERAL_ID, authorId: account?.id, authorRole: badge(account?.powers), clientId: input.clientId, nickname: v.nickname, kind: "request", body: v.title, artist: v.artist || null, note: v.note || null, createdAt: now }).returning();
-    publish({ type: "message", roomId: GENERAL_ID, message: toPublic(card, false), clientId: card.clientId });
-  }
+  // Los pedidos solo le llegan al DJ: no se publican en ninguna sala.
   return { id: row.id, duplicate: false };
 }
 
