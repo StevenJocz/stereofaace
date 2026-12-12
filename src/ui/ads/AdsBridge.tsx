@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import type { AdsConfig } from "@/modules/settings/ads";
+import { consentUpdateFor } from "@/lib/analytics";
 import { adsStore } from "./ads-store";
 import { canServeAds, shouldShowBanner } from "./consent";
 
@@ -16,6 +17,13 @@ export function AdsBridge({ config }: { config: AdsConfig }) {
     adsStore.setConfig(config);
     adsStore.loadConsent();
   }, [config]);
+
+  // Lo que la persona decide en el aviso también le llega a Google (Analytics y anuncios) mientras exista gtag en la página.
+  useEffect(() => {
+    if (!s.consentLoaded || s.consent.ads === null) return;
+    const g = (window as unknown as { gtag?: (...a: unknown[]) => void }).gtag;
+    g?.("consent", "update", consentUpdateFor(s.consent.ads));
+  }, [s.consentLoaded, s.consent.ads]);
 
   const serve = s.consentLoaded && canServeAds(config, s.consent);
   useEffect(() => {
@@ -33,7 +41,7 @@ export function AdsBridge({ config }: { config: AdsConfig }) {
   return (
     <div role="dialog" aria-label="Aviso de cookies" className="cookie-banner">
       <p className="text-[0.88rem]">
-        Usamos cookies necesarias para que el sitio funcione y, si las aceptas, cookies de publicidad de terceros (Google AdSense) para mostrar anuncios. Puedes
+        Usamos cookies necesarias para que el sitio funcione y, si las aceptas, cookies de medición (Google Analytics) y de publicidad de terceros (Google AdSense). Puedes
         cambiar tu decisión cuando quieras en «Preferencias de cookies».{" "}
         <Link href="/pagina/cookies" className="underline">
           Política de cookies
