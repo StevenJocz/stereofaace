@@ -42,3 +42,8 @@ export function adsTxtFor(cfg: AdsConfig): string | null {
   if (!cfg.enabled || !cfg.publisherId) return null;
   return `google.com, ${cfg.publisherId.replace(/^ca-/, "")}, DIRECT, f08c47fec0942fa0\n`;
 }
+
+/** Etiqueta <meta name="google-adsense-account">: prueba de propiedad del sitio para AdSense, sin cargar anuncios ni pedir cookies. `null` si no aplica. */
+export function adsenseAccountMeta(config: AdsConfig): string | null {
+  return config.enabled && /^ca-pub-\d{16}$/.test(config.publisherId) ? config.publisherId : null;
+}
