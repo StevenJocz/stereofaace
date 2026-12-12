@@ -4,13 +4,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { getDb } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
+import { SEO } from "@/lib/seo-copy";
 import { listPublicPrograms } from "@/modules/schedule/public";
 import { ProgramCard } from "@/ui/radio/ProgramPoster";
 import { Sk } from "@/ui/Skeleton";
 
 export const metadata: Metadata = {
-  title: "Programas · StereoFace Radio",
-  description: "Los programas de StereoFace Radio: quién los hace, de qué van y cuándo salen al aire.",
+  title: SEO.programas.title,
+  description: SEO.programas.description,
   alternates: { canonical: `${SITE_URL}/programas` },
 };
 

@@ -297,6 +297,12 @@ const IcoShare = () => (
     <path d="m8.1 10.8 7.3-3.8M8.1 13.2l7.3 3.8" />
   </Svg>
 );
+const IcoCalendar = () => (
+  <Svg size={19}>
+    <rect x="4" y="5" width="16" height="15" rx="2.5" />
+    <path d="M8 3v4M16 3v4M4 10h16" />
+  </Svg>
+);
 const IcoExpand = ({ active }: { active?: boolean }) => (
   <Svg size={19}>{active ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}</Svg>
 );
@@ -562,6 +568,12 @@ export function RadioBar() {
               <button type="button" className="rb-tool rb-share" onClick={() => void share()} aria-label="Compartir la radio">
                 <IcoShare />
               </button>
+              {own && (
+                <button type="button" className="rb-tool" onClick={() => setScheduleOpen(true)} aria-label="Ver la programación">
+                  <IcoCalendar />
+                  <span className="rb-tool-label">Programación</span>
+                </button>
+              )}
               {/* Con la emisora propia el chat está en la franja de arriba («Chat en Vivo»); en las demás, este acceso lleva a las salas. */}
               {!own && (
                 <Link href="/salas" className="rb-tool" aria-label="Ir al chat de las salas" title="Chat de las salas">

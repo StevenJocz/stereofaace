@@ -23,6 +23,8 @@ import { MotionReady } from "@/ui/MotionReady";
 import { AdSlot } from "@/ui/ads/AdSlot";
 import { formatAgendaDate, formatDayMonth, formatShortDate, timeAgoEs } from "@/lib/time";
 import { RELEASE_KIND_LABEL } from "@/lib/labels";
+import { SITE_URL } from "@/lib/site";
+import { homeSeo } from "@/lib/seo-copy";
 import { getHomeData, type HeroSlide, type StoryCard } from "@/modules/content/service";
 import type { Tone } from "@/modules/media/cover-art";
 
@@ -139,10 +141,9 @@ export async function generateMetadata(): Promise<Metadata> {
   } catch (error) {
     console.error("[metadata] no se pudieron leer los ajustes", error);
   }
-  const { name, tagline, description } = settings.site;
-  // «StereoFace — electrónica, …»: la bajada va en minúscula tras la raya, como siempre.
-  const tail = tagline ? ` — ${tagline.charAt(0).toLowerCase()}${tagline.slice(1)}` : "";
-  return { title: `${name}${tail}`, description };
+  // Texto pensado para búsquedas, salvo que el equipo haya escrito el suyo en los ajustes.
+  const { title, description } = homeSeo(settings.site);
+  return { title, description, alternates: { canonical: SITE_URL }, openGraph: { url: SITE_URL, title, description }, twitter: { title, description } };
 }
 
 async function HomeContent() {

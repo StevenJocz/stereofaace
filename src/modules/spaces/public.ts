@@ -104,6 +104,16 @@ export async function getPublicSpace(db: Db, usernameRaw: string, viewer: { id: 
   };
 }
 
+/** Para el sitemap: Spaces publicados que aceptaron aparecer en buscadores (la privacidad de cada persona manda). */
+export async function listSpaceSlugs(db: Db): Promise<{ username: string; updatedAt: Date }[]> {
+  return db
+    .select({ username: spaceProfiles.username, updatedAt: spaceProfiles.updatedAt })
+    .from(spaceProfiles)
+    .where(and(eq(spaceProfiles.status, "published"), sql`coalesce((${spaceProfiles.privacy} ->> 'listed')::boolean, true)`))
+    .orderBy(asc(spaceProfiles.username))
+    .limit(5000);
+}
+
 export type SpaceCard = { username: string; displayName: string; tagline: string | null; avatarUrl: string | null; genres: string[]; featured: boolean; verifiedBadge: boolean };
 const PAGE = 24;
 

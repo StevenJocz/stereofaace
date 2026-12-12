@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
+import { jsonLdString, profilePageLd } from "@/lib/seo-jsonld";
 import { getPublicSpace } from "@/modules/spaces/public";
 import { SpaceView } from "@/ui/spaces/SpaceView";
 import { Sk } from "@/ui/Skeleton";
@@ -23,7 +24,8 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
     description,
     alternates: { canonical: `${SITE_URL}/@${s.username}` },
     robots: s.listed ? undefined : { index: false },
-    openGraph: { title: `@${s.username}`, description, url: `${SITE_URL}/@${s.username}`, siteName: "StereoFace" },
+    openGraph: { type: "profile", title: `${s.displayName} (@${s.username})`, description, url: `${SITE_URL}/@${s.username}`, siteName: "StereoFace", images: s.avatarUrl ? [{ url: s.avatarUrl, alt: s.displayName }] : undefined },
+    twitter: { card: "summary", title: `${s.displayName} (@${s.username})`, description, images: s.avatarUrl ? [s.avatarUrl] : undefined },
   };
 }
 
@@ -35,7 +37,17 @@ async function View({ params, searchParams }: { params: Promise<Params>; searchP
   // El dueño puede ver su borrador con ?vista=borrador; el resto, solo lo publicado.
   const s = await getPublicSpace(await getDb(), username, viewer ? { id: viewer.id } : null, { preview: sp.vista === "borrador" });
   if (!s) notFound();
-  return <SpaceView space={s} viewerIsStaff={Boolean(viewer && viewer.role !== "oyente")} />;
+  return (
+    <>
+      {s.listed && !s.isDraftPreview && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdString(profilePageLd(SITE_URL, { username: s.username, displayName: s.displayName, bio: s.bio, avatarUrl: s.avatarUrl, location: s.location, links: Object.values(s.links) })) }}
+        />
+      )}
+      <SpaceView space={s} viewerIsStaff={Boolean(viewer && viewer.role !== "oyente")} />
+    </>
+  );
 }
 
 export default function SpacePage(props: { params: Promise<Params>; searchParams: Promise<Search> }) {

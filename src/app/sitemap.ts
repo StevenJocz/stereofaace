@@ -9,21 +9,27 @@ import { listArtistSlugs } from "@/modules/artists/profile";
 import { listPublicPrograms } from "@/modules/schedule/public";
 import { listEventSlugs } from "@/modules/events/service";
 import { listReleaseSlugs } from "@/modules/releases/service";
+import { listSpaceSlugs } from "@/modules/spaces/public";
 
 /** Sitemap dinámico: solo artículos públicos (publicados o programados con fecha cumplida). */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const db = await getDb();
-  const [entries, fixedPages, artistPages, programs, eventPages, releasePages] = await Promise.all([
+  const [entries, fixedPages, artistPages, programs, eventPages, releasePages, spacePages] = await Promise.all([
     listSitemapEntries(db),
     listPublishedPageSlugs(db),
     listArtistSlugs(db),
     listPublicPrograms(db),
     listEventSlugs(db),
     listReleaseSlugs(db),
+    listSpaceSlugs(db),
   ]);
   return [
     { url: SITE_URL, changeFrequency: "daily", priority: 1 },
+    { url: `${SITE_URL}/radio`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/salas`, changeFrequency: "daily", priority: 0.8 },
+    { url: `${SITE_URL}/spaces`, changeFrequency: "daily", priority: 0.8 },
+    ...spacePages.map((s) => ({ url: `${SITE_URL}/@${s.username}`, lastModified: s.updatedAt, changeFrequency: "weekly" as const, priority: 0.4 })),
     { url: `${SITE_URL}/noticias`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/artistas`, changeFrequency: "weekly" as const, priority: 0.6 },
     ...releasePages.map((r) => ({ url: `${SITE_URL}/lanzamientos/${r.slug}`, lastModified: r.updatedAt, changeFrequency: "monthly" as const, priority: 0.5 })),

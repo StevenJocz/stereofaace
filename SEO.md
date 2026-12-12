@@ -61,3 +61,17 @@ Priorizar noticias originales de electrónica, indie y escena underground colomb
 Pendiente: rastreo completo de enlaces/canónicas y duplicados; páginas verificables de autores; metadatos y datos estructurados específicos de radio en directo; medición real de la optimización de imágenes y LCP/INP/CLS; revisión de todas las vistas previas sociales; panel SEO para otros tipos de contenido; deduplicación entre fuentes RSS resistente a ejecuciones simultáneas; políticas explícitas de originalidad y duplicidad para RSS; validación con Rich Results Test, Search Console y Bing; mediciones posteriores móvil y escritorio y prueba visual en dispositivos. No se ha implementado ni validado toda la optimización solicitada.
 
 Mantenimiento: revisar semanalmente cobertura y errores de rastreo, mensualmente rendimiento real y consultas, comprobar licencias y fuentes antes de publicar, y volver a medir Lighthouse tras cada cambio importante. Google no exige archivos o marcado especiales para sus funciones de IA: [guía de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide).
+
+
+## Comunidad, Spaces y radio (diciembre de 2026)
+
+Se reforzó el SEO de lo que más define a StereoFace: la comunidad (salas de chat), los Spaces (perfiles musicales) y la radio, sin cambiar el diseño de ninguna página.
+
+- **Textos pensados para búsquedas** (`src/lib/seo-copy.ts`): títulos de hasta 65 caracteres y descripciones de hasta 160 con frases de uso común («radio en vivo», «radio online», «salas de chat», «conocer gente», «hacer amigos», «perfil musical», «música electrónica e indie»). Son frases habituales, **no cifras de búsqueda medidas**: no hay aquí datos de volumen. Lo que la gente busca de verdad se confirma en Search Console (consultas) y se ajusta ahí. La portada usa este texto solo si el equipo no escribió el suyo en los ajustes del sitio.
+- **Datos estructurados** (`src/lib/seo-jsonld.ts`): en todo el sitio, Organization, WebSite y RadioStation enlazados por `@id`; en `/spaces`, CollectionPage y migas; en cada Space publicado y «listado», ProfilePage con Person (solo con los datos que la persona hizo públicos; los enlaces externos entran como `sameAs` solo si son https). No se declara la señal de audio ni valoraciones.
+- **Página `/radio`**: antes no existía una URL propia de la radio. Tiene su texto, migas y enlaces internos a programas, agenda, salas y Spaces.
+- **Sitemap**: añade `/radio`, `/salas`, `/spaces` y los Spaces públicos que aceptaron aparecer en buscadores (la privacidad de cada persona manda: borradores y Spaces no listados no entran).
+- **Salas**: el lobby `/salas` se indexa; cada sala (`/salas/<nombre>`) es una conversación en vivo y lleva `noindex, follow`.
+- **Metadatos globales**: Open Graph y Twitter Card por defecto, `max-image-preview:large`, `max-snippet:-1`, `manifest.webmanifest`.
+
+Pendiente: medir en Search Console qué consultas traen tráfico y ajustar los textos; una imagen social de 1200×630 propia (hoy se usa el logo); contenido editorial sobre cómo conocer gente y escuchar música electrónica, que es lo que realmente posiciona estas búsquedas.

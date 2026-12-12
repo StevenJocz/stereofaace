@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { SITE_URL } from "@/lib/site";
+import { SEO } from "@/lib/seo-copy";
 import { Header } from "@/ui/Header";
 import { Shell } from "@/ui/rooms/Shell";
 
 export const metadata: Metadata = {
-  title: "Salas · StereoFace",
-  description: "Salas de chat de StereoFace: elige una frecuencia y entra a la conversación.",
+  title: SEO.salas.title,
+  description: SEO.salas.description,
+  alternates: { canonical: `${SITE_URL}/salas` },
+  openGraph: { url: `${SITE_URL}/salas`, title: SEO.salas.title, description: SEO.salas.description },
+  twitter: { title: SEO.salas.title, description: SEO.salas.description },
 };
 
 export default function RoomsLayout({ children }: { children: React.ReactNode }) {
