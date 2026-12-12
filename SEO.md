@@ -75,3 +75,14 @@ Se reforzó el SEO de lo que más define a StereoFace: la comunidad (salas de ch
 - **Metadatos globales**: Open Graph y Twitter Card por defecto, `max-image-preview:large`, `max-snippet:-1`, `manifest.webmanifest`.
 
 Pendiente: medir en Search Console qué consultas traen tráfico y ajustar los textos; una imagen social de 1200×630 propia (hoy se usa el logo); contenido editorial sobre cómo conocer gente y escuchar música electrónica, que es lo que realmente posiciona estas búsquedas.
+
+
+## Google Search Console y Analytics: puesta en marcha
+
+1. **Search Console** (https://search.google.com/search-console): «Añadir propiedad» → **Dominio** → `stereoface.online`. Google da un registro TXT; añádelo en el DNS de Cloudflare (Tipo TXT, Nombre `@`) y pulsa «Verificar». No requiere código.
+2. En **Sitemaps** envía `sitemap.xml` y `news-sitemap.xml`. En «Inspección de URL» pide indexar `/`, `/radio`, `/salas` y `/spaces`.
+3. **Analytics** (https://analytics.google.com): crea una cuenta y una propiedad GA4 → «Flujo de datos web» con `https://stereoface.online`. Copia el **ID de medición** (`G-XXXXXXXXXX`).
+4. En el `.env` del servidor añade `NEXT_PUBLIC_GA_ID=G-XXXXXXXXXX` y reconstruye: `docker compose build && docker compose up -d web`. Es variable de compilación; sin reconstruir no tiene efecto.
+5. En Analytics: Administrar → «Vinculación de Search Console» para ver las consultas de búsqueda junto al tráfico.
+
+El código (`src/lib/analytics.ts`) carga GA solo si el ID es válido y arranca con el consentimiento negado (Consent Mode v2): sin cookies ni datos para anuncios, medición anónima. Si se desea medición completa con cookies, hay que añadir un aviso de cookies que llame a `gtag('consent','update',{analytics_storage:'granted'})`.
