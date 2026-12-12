@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import type { DbHandle } from "@/lib/db";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { users } from "@/db/schema";
-import { adsTxtFor, getAdsConfig, saveAdsConfig } from "@/modules/settings/ads";
+import { adsenseAccountMeta, adsTxtFor, getAdsConfig, saveAdsConfig } from "@/modules/settings/ads";
 import { canServeAds, parseConsent, serializeConsent, shouldShowBanner } from "@/ui/ads/consent";
 import { makeDb } from "./helpers";
 
@@ -80,5 +80,14 @@ describe("consentimiento de cookies", () => {
   it("un valor guardado dañado cuenta como sin decisión", () => {
     expect(parseConsent("no-json")).toEqual({ ads: null });
     expect(parseConsent('{"ads":"si"}')).toEqual({ ads: null });
+  });
+});
+
+describe("etiqueta de propiedad de AdSense", () => {
+  it("se publica el ID de editor solo con la publicidad activa y un ID válido", () => {
+    expect(adsenseAccountMeta({ enabled: true, publisherId: "ca-pub-6786272836617631", slotHome: "", slotArticle: "" })).toBe("ca-pub-6786272836617631");
+    expect(adsenseAccountMeta({ enabled: false, publisherId: "ca-pub-6786272836617631", slotHome: "", slotArticle: "" })).toBeNull();
+    expect(adsenseAccountMeta({ enabled: true, publisherId: "", slotHome: "", slotArticle: "" })).toBeNull();
+    expect(adsenseAccountMeta({ enabled: true, publisherId: "ca-pub-1\"><script>", slotHome: "", slotArticle: "" })).toBeNull();
   });
 });

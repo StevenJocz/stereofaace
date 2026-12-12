@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDb } from "@/lib/db";
-import { getAdsConfig } from "@/modules/settings/ads";
+import { adsenseAccountMeta, getAdsConfig } from "@/modules/settings/ads";
 import { AdsBridge } from "@/ui/ads/AdsBridge";
 import { Header } from "@/ui/Header";
 import { Footer } from "@/ui/Footer";
@@ -18,7 +18,15 @@ async function AdsLoader() {
   } catch (error) {
     console.error("[ads] no se pudo leer la configuración", error);
   }
-  return config ? <AdsBridge config={config} /> : null;
+  if (!config) return null;
+  const account = adsenseAccountMeta(config);
+  return (
+    <>
+      {/* React lo sube al <head>: AdSense verifica el sitio con esta etiqueta aunque la persona no haya aceptado cookies. */}
+      {account && <meta name="google-adsense-account" content={account} />}
+      <AdsBridge config={config} />
+    </>
+  );
 }
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
