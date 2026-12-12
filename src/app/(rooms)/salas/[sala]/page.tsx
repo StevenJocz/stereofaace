@@ -1,14 +1,22 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
+import { SITE_URL } from "@/lib/site";
 import { getRoom, type Room } from "@/modules/chat/rooms";
 import { AuthGate } from "@/ui/chat/parts";
 import { RoomView } from "@/ui/rooms/Room";
 
 type Params = Promise<{ sala: string }>;
+
+// El contenido de cada sala es una conversación en vivo: el buscador indexa el lobby (/salas) y sigue los enlaces, no cada sala.
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { sala } = await params;
+  return { title: `Sala ${sala} · StereoFace`, alternates: { canonical: `${SITE_URL}/salas/${sala}` }, robots: { index: false, follow: true } };
+}
 
 async function Sala({ params }: { params: Params }) {
   await connection();

@@ -5,15 +5,19 @@ import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
+import { SEO } from "@/lib/seo-copy";
+import { breadcrumbLd, collectionPageLd, jsonLdString } from "@/lib/seo-jsonld";
 import { listSpaces, type SpaceCard } from "@/modules/spaces/public";
 import { spaceGenreOptions } from "@/modules/spaces/schema";
 import { asc, eq } from "drizzle-orm";
 import { Sk } from "@/ui/Skeleton";
 
 export const metadata: Metadata = {
-  title: "StereoFace Spaces · Tu espacio. Tu sonido. Tu identidad.",
-  description: "Perfiles de la comunidad de StereoFace: música electrónica, indie y cultura alternativa. Crea tu Space y personalízalo.",
+  title: SEO.spaces.title,
+  description: SEO.spaces.description,
   alternates: { canonical: `${SITE_URL}/spaces` },
+  openGraph: { url: `${SITE_URL}/spaces`, title: SEO.spaces.title, description: SEO.spaces.description },
+  twitter: { title: SEO.spaces.title, description: SEO.spaces.description },
 };
 
 type Search = { q?: string; genero?: string; pagina?: string };
@@ -129,9 +133,20 @@ async function Results({ sp }: { sp: Promise<Search> }) {
   );
 }
 
+const spacesLd = [
+  collectionPageLd({ name: "StereoFace Spaces", url: `${SITE_URL}/spaces`, description: SEO.spaces.description }),
+  breadcrumbLd([
+    { name: "Inicio", url: SITE_URL },
+    { name: "Spaces", url: `${SITE_URL}/spaces` },
+  ]),
+];
+
 export default function SpacesPage({ searchParams }: { searchParams: Promise<Search> }) {
   return (
     <div className="wrap pb-16">
+      {spacesLd.map((o) => (
+        <script key={o["@type"]} type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(o) }} />
+      ))}
       <section className="spaces-hero">
         <p className="mono text-accent-ink">StereoFace Spaces</p>
         <h1 className="display-up mt-2 text-[clamp(2.6rem,9vw,7rem)] leading-[0.88]">
