@@ -15,7 +15,13 @@ RUN npm ci
 #    cambiar de dominio exige recompilar.
 FROM base AS builder
 ARG NEXT_PUBLIC_SITE_URL
+# Opcional: ID de medición de Google Analytics 4 (G-XXXXXXXXXX). Vacío = no se carga Analytics.
+ARG NEXT_PUBLIC_GA_ID=""
+# Opcional: contenedor de Google Tag Manager (GTM-XXXXXXX). Si se define, tiene prioridad sobre NEXT_PUBLIC_GA_ID.
+ARG NEXT_PUBLIC_GTM_ID=""
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID \
+    NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
     NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
