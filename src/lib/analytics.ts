@@ -24,3 +24,9 @@ export const gtmBootScript = (id: string): string =>
   `gtag('consent','default',{'analytics_storage':'denied','ad_storage':'denied','ad_user_data':'denied','ad_personalization':'denied'});` +
   `window.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});` +
   `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=${id}';document.head.appendChild(s);`;
+
+/** Valores para gtag('consent','update', …) según la decisión de la persona en el aviso de cookies. */
+export const consentUpdateFor = (accepted: boolean) => {
+  const v = accepted ? ("granted" as const) : ("denied" as const);
+  return { analytics_storage: v, ad_storage: v, ad_user_data: v, ad_personalization: v };
+};

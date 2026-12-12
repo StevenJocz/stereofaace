@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gaBootScript, gtmBootScript, validGaId, validGtmId } from "@/lib/analytics";
+import { consentUpdateFor, gaBootScript, gtmBootScript, validGaId, validGtmId } from "@/lib/analytics";
 
 describe("Google Analytics (GA4)", () => {
   it("acepta solo un ID de medición con forma G-XXXXXXXXXX", () => {
@@ -29,5 +29,12 @@ describe("Google Tag Manager", () => {
     expect(s.indexOf("'consent','default'")).toBeLessThan(s.indexOf("gtm.js"));
     for (const k of ["analytics_storage", "ad_storage", "ad_user_data", "ad_personalization"]) expect(s).toMatch(new RegExp(`${k}':'denied'`));
     expect(s).toContain("id=GTM-WKGGZP7M".replace("id=", ""));
+  });
+});
+
+describe("consentimiento de las cookies", () => {
+  it("al aceptar se concede medición y publicidad; al rechazar se mantiene todo negado", () => {
+    expect(consentUpdateFor(true)).toEqual({ analytics_storage: "granted", ad_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
+    expect(consentUpdateFor(false)).toEqual({ analytics_storage: "denied", ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied" });
   });
 });
