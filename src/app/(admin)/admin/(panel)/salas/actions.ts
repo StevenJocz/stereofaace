@@ -21,6 +21,7 @@ const roomFields = (fd: FormData) => ({
   frequency: str(fd, "frequency") ?? "",
   description: str(fd, "description") ?? "",
   rules: str(fd, "rules") ?? "",
+  pinned: str(fd, "pinned") ?? "",
   publicRead: fd.get("publicRead") === "on",
 });
 

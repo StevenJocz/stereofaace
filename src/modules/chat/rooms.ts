@@ -15,11 +15,16 @@ export type Room = {
   frequency: string | null;
   description: string | null;
   rules: string | null;
+  /** Mensajes fijos que pone la administración. */
+  pinned: string[];
   publicRead: boolean;
   speakersOnly: boolean;
   position: number;
   archived: boolean;
 };
+
+export const MAX_PINNED = 5;
+const pinnedLines = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
 const roomSchema = z.object({
   title: z.string().trim().min(2, "El nombre tiene de 2 a 40 letras").max(40, "El nombre tiene de 2 a 40 letras"),
@@ -28,6 +33,13 @@ const roomSchema = z.object({
   description: z.string().trim().max(200, "La descripción admite 200 letras").default(""),
   rules: z.string().trim().max(500, "Las reglas admiten 500 letras").default(""),
   publicRead: z.boolean().default(true),
+  // Llega como texto del formulario: un mensaje por línea.
+  pinned: z
+    .string()
+    .default("")
+    .transform(pinnedLines)
+    .refine((list) => list.length <= MAX_PINNED, `Como mucho ${MAX_PINNED} mensajes fijos`)
+    .refine((list) => list.every((m) => m.length <= 200), "Cada mensaje fijo admite 200 letras"),
 });
 
 const toRoom = (c: typeof conversations.$inferSelect): Room => ({
@@ -37,6 +49,7 @@ const toRoom = (c: typeof conversations.$inferSelect): Room => ({
   frequency: c.frequency,
   description: c.description,
   rules: c.rules,
+  pinned: pinnedLines(c.pinned ?? ""),
   publicRead: c.publicRead,
   speakersOnly: c.speakersOnly,
   position: c.position,
@@ -85,7 +98,7 @@ export async function createRoom(db: Db, actor: Actor | null, raw: unknown): Pro
   const [{ last }] = await db.select({ last: max(conversations.position) }).from(conversations).where(eq(conversations.kind, "room"));
   const [row] = await db
     .insert(conversations)
-    .values({ ...v, description: v.description || null, rules: v.rules || null, kind: "room", position: (last ?? -1) + 1 })
+    .values({ ...v, description: v.description || null, rules: v.rules || null, pinned: v.pinned.join("\n") || null, kind: "room", position: (last ?? -1) + 1 })
     .returning();
   await recordAudit(db, { userId: actor.id, action: "room.create", entity: "room", entityId: row.id, diff: v });
   return toRoom(row);
@@ -98,7 +111,7 @@ export async function updateRoom(db: Db, actor: Actor | null, id: string, raw: u
   // La dirección de General es fija: el panel flotante y las rutas sin sala la usan.
   const slug = current.id === GENERAL_ID ? (current.slug ?? "general") : v.slug;
   await assertSlugFree(db, slug, id);
-  await db.update(conversations).set({ ...v, slug, description: v.description || null, rules: v.rules || null }).where(eq(conversations.id, id));
+  await db.update(conversations).set({ ...v, slug, description: v.description || null, rules: v.rules || null, pinned: v.pinned.join("\n") || null }).where(eq(conversations.id, id));
   await recordAudit(db, { userId: actor.id, action: "room.update", entity: "room", entityId: id, diff: v });
   publish({ type: "state", roomId: id });
 }

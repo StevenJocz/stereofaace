@@ -40,6 +40,11 @@ export function RoomForm({ room }: { room?: Room }) {
           <textarea name="rules" className="input w-full" rows={2} maxLength={500} defaultValue={value("rules", room?.rules ?? "")} />
         </Field>
       </div>
+      <div className="sm:col-span-3">
+        <Field label="Mensajes fijos (uno por línea, máximo 5; quedan en la cinta de arriba de la sala). Enlaces: pega la dirección o escribe [texto](dirección)">
+          <textarea name="pinned" className="input w-full" rows={4} maxLength={1100} placeholder={"Viernes de techno a las 9 p. m.\n[Políticas de privacidad](/pagina/privacidad)"} defaultValue={value("pinned", room?.pinned.join("\n") ?? "")} />
+        </Field>
+      </div>
       <label className="flex items-center gap-2 sm:col-span-3">
         <input type="checkbox" name="publicRead" defaultChecked={room?.publicRead ?? true} />
         Visible para visitantes sin cuenta

@@ -14,6 +14,8 @@ export const conversations = pgTable("conversations", {
   frequency: text("frequency"),
   description: text("description"),
   rules: text("rules"),
+  /** Mensajes fijos que pone la administración, uno por línea. */
+  pinned: text("pinned"),
   /** Si los visitantes sin cuenta pueden leerla. */
   publicRead: boolean("public_read").notNull().default(true),
   position: integer("position").notNull().default(0),

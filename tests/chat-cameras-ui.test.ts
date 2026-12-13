@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import type { CameraState } from "@/modules/chat/cameras";
-import { FloatingCameras, turnOffWithReason } from "@/ui/rooms/Cameras";
+import { FloatingCameras, turnOffWithReason, ViewersMenu, intoView } from "@/ui/rooms/Cameras";
 import { PeopleList } from "@/ui/rooms/PeopleList";
 
 const state: CameraState = { on: true, monitors: [], incoming: [], outgoing: [], watching: [], sharing: [] };
@@ -44,5 +44,37 @@ describe("cuando el video no abre", () => {
     };
     await turnOffWithReason(act, (m) => (error = m), "El video no está disponible.");
     expect(error).toBe("El video no está disponible.");
+  });
+});
+
+describe("quién me está viendo", () => {
+  const person = (id: string, nickname: string) => ({ id, nickname, username: null, at: "2026-12-12T00:00:00.000Z" });
+  const sharing = [person("a", "Ana"), person("v", "Visita (invitado)"), person("m", "Moderadora")];
+  const watched = { ...state, sharing, monitors: [sharing[2]] };
+
+  it("mi ventana tiene un ojo que dice cuántas personas me ven", () => {
+    const html = renderToStaticMarkup(createElement(FloatingCameras, { cameras: { ...cameras, state: watched }, room: "general", selfTrack: null }));
+    expect(html).toContain('aria-label="Quién te está viendo: 3"');
+    expect(html).toContain('aria-expanded="false"');
+  });
+
+  it("la lista permite quitar a cada persona, menos a la moderación", () => {
+    const html = renderToStaticMarkup(createElement(ViewersMenu, { sharing, monitors: [sharing[2]], onRemove: () => undefined }));
+    expect(html).toContain('aria-label="Quitar a Ana"');
+    expect(html).toContain('aria-label="Quitar a Visita (invitado)"');
+    expect(html).not.toContain('aria-label="Quitar a Moderadora"');
+    expect(html).toContain("Moderación");
+  });
+
+  it("sin nadie mirando lo dice", () => {
+    expect(renderToStaticMarkup(createElement(ViewersMenu, { sharing: [], monitors: [], onRemove: () => undefined }))).toContain("Nadie te está viendo");
+  });
+});
+
+describe("la lista no se sale de la pantalla", () => {
+  it("se corre hacia dentro lo que asome por un lado", () => {
+    expect(intoView(250, 434, 375)).toBe(-67);
+    expect(intoView(-20, 164, 375)).toBe(28);
+    expect(intoView(41, 225, 375)).toBe(0);
   });
 });

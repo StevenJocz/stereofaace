@@ -35,7 +35,7 @@ async function shrinkImage(file: File): Promise<Blob> {
 type MyGif = { id: string; key: string; url: string };
 
 /** Redactor de una sala: texto, emojis, GIF y los avisos de por qué no se puede escribir. */
-export function Composer({ room = "general", viewer, me, speakersOnly, onSent, placeholder = "Escribe un mensaje…" }: { room?: string; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; onSent: (m: PublicMessage) => void; placeholder?: string }) {
+export function Composer({ room = "general", viewer, me, speakersOnly, onSent, placeholder = "Escribe un mensaje…", hideAs = false }: { room?: string; viewer: Viewer | null; me: Me | null; speakersOnly: boolean; onSent: (m: PublicMessage) => void; placeholder?: string; /** Quien lo usa ya muestra «Participas como» en otro sitio. */ hideAs?: boolean }) {
   const [text, setText] = useState("");
   const [announce, setAnnounce] = useState(false);
   const [picker, setPicker] = useState<"emoji" | "gif" | "youtube" | "draw" | "voice" | "style" | "stickers" | null>(null);
@@ -318,7 +318,7 @@ export function Composer({ room = "general", viewer, me, speakersOnly, onSent, p
               </button>
             )}
           </div>
-          {viewer?.nickname && !guest && <AsLine nickname={viewer.nickname} />}
+          {viewer?.nickname && !guest && !hideAs && <AsLine nickname={viewer.nickname} />}
           {viewer?.nickname && guest && (
             <p className="mono muted text-[0.6rem]">
               Invitado: <strong className="text-fg">{viewer.nickname}</strong> · <a href="/spaces/registro" className="underline">Crea tu cuenta gratis</a> para enviar imágenes, notas de voz y más.

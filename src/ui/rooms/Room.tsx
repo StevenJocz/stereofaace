@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { postJson } from "@/ui/chat/chat-client";
 import type { Room } from "@/modules/chat/rooms";
 import { Composer } from "@/ui/chat/Composer";
+import { AsLine } from "@/ui/chat/parts";
 import { FloatingNotes } from "@/ui/community/FloatingNotes";
 import { MessageList } from "@/ui/chat/MessageList";
 import { ModBar } from "@/ui/chat/MessageMenu";
@@ -13,6 +14,8 @@ import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
 import { useLobby } from "./Shell";
 import { Stories } from "./Stories";
 import { PeopleList } from "./PeopleList";
+import { Ticker } from "./Ticker";
+import { useNarrow } from "./use-narrow";
 import { RoomIcon, roomLook } from "./roomLook";
 import { StatusPicker, usePresenceStatus } from "./Status";
 import { CameraRequests, FloatingCameras, useCameras, usePublishCamera } from "./Cameras";
@@ -25,6 +28,7 @@ export function RoomView({ room }: { room: Room }) {
   const [info, setInfo] = useState(false);
   const [tab, setTab] = useState<"users" | "friends" | "rooms">("users");
   const lobby = useLobby();
+  const narrow = useNarrow();
   const [infoOpen, setInfoOpen] = useState<string | null>(null);
 
   const presence = usePresenceStatus(room.slug, Boolean(viewer?.signedIn && !viewer.guest));
@@ -66,9 +70,17 @@ export function RoomView({ room }: { room: Room }) {
             <h1 className="display-wide truncate">{room.title}</h1>
           </div>
           <div className="salas-head-actions">
+            {!narrow && viewer?.signedIn && !viewer.guest && viewer.nickname && (
+              <div className="salas-head-as">
+                <AsLine nickname={viewer.nickname} />
+              </div>
+            )}
             {viewer?.signedIn && !viewer.guest && <StatusPicker value={presence.status} onChange={presence.setStatus} />}
             {viewer?.signedIn && !viewer.guest && (
-              <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} title="Transmite tu cámara a quien tú aceptes. Puedes apagarla cuando quieras." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
+              <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} aria-label={cameras.state.on ? "Apagar cámara" : "Encender cámara"} title="Transmite tu cámara a quien tú aceptes. Puedes apagarla cuando quieras." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={cameras.state.on ? "M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m6 0h2a2 2 0 0 1 2 2v3l6-3v10M2 2l20 20" : "M2 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM16 10l6-3v10l-6-3"} />
+                </svg>
                 <span className="salas-wide">{cameras.state.on ? "Apagar " : "Encender "}</span>
                 <span className="salas-cam-word">cámara</span>
               </button>
@@ -80,19 +92,31 @@ export function RoomView({ room }: { room: Room }) {
         </header>
         {/* En móvil, cambiar de sala está siempre a un toque. */}
         <nav className="salas-switch" aria-label="Cambiar de sala">
-          <Link href="/salas">Todas</Link>
+          <Link href="/salas">
+            <span>
+              <i aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                  <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+                </svg>
+              </i>
+              Todas
+            </span>
+          </Link>
           {lobby?.rooms.map((r) => (
             <Link key={r.id} href={`/salas/${r.slug}`} aria-current={r.slug === room.slug ? "page" : undefined} style={{ ["--room" as string]: roomLook(r.slug).color }}>
-              {r.title}
-              {r.online > 0 && <span className="salas-count">{r.online}</span>}
+              <span>
+                <i aria-hidden="true">{roomLook(r.slug).icon}</i>
+                {r.title}
+                {r.online > 0 && <span className="salas-count">{r.online}</span>}
+              </span>
             </Link>
           ))}
         </nav>
-        <Stories slug={room.slug} />
+        {narrow && <Stories slug={room.slug} />}
         {buzzNote && <p className="salas-buzz-note" role="status">{buzzNote}</p>}
         <CameraRequests cameras={cameras} />
         <FloatingCameras cameras={cameras} room={room.slug} selfTrack={selfTrack} />
-        <Ticker rules={room.rules} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
+        <Ticker rules={room.rules} pinned={room.pinned} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
         {config && !config.enabled ? (
           <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>
         ) : (
@@ -111,7 +135,7 @@ export function RoomView({ room }: { room: Room }) {
                 onPerson={(m) => setPerson({ messageId: m.id, nickname: m.nickname, role: m.role, mine: m.mine, guest: m.guest })}
               />
             </div>
-            <Composer room={room.slug} viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={addLocal} placeholder={`Escribe en ${room.title}…`} />
+            <Composer room={room.slug} viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={addLocal} hideAs={!narrow} placeholder={`Escribe en ${room.title}…`} />
           </>
         )}
       </div>
@@ -120,17 +144,24 @@ export function RoomView({ room }: { room: Room }) {
         <div role="tablist" aria-label="Panel de la sala" className="salas-tabs">
           {(
             [
-              ["users", "Usuarios", online],
-              ["friends", "Amigos", lobby?.following.length ?? 0],
-              ["rooms", "Salas", lobby?.rooms.length ?? 0],
+              ["users", "Usuarios", online, "var(--accent)", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"],
+              ["friends", "Amigos", lobby?.following.length ?? 0, "#ff5fa2", "M12 20s-8-4.6-8-10.500A4.500 4.500 0 0 1 12 6.600a4.500 4.500 0 0 1 8 2.900C20 15.400 12 20 12 20z"],
+              ["rooms", "Salas", lobby?.rooms.length ?? 0, "#4fd1ff", "M5 9h15M4 15h15M10 4 8 20M16 4l-2 16"],
             ] as const
-          ).map(([id, label, n]) => (
-            <button key={id} role="tab" type="button" id={`tab-${id}`} aria-selected={tab === id} aria-controls="salas-panel" onClick={() => setTab(id)}>
-              {label}
-              {n > 0 && <span className="salas-count">{n}</span>}
+          ).map(([id, label, n, color, icon]) => (
+            <button key={id} style={{ ["--cover" as string]: color }} role="tab" type="button" id={`tab-${id}`} aria-selected={tab === id} aria-controls="salas-panel" onClick={() => setTab(id)}>
+              <span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={icon} />
+                </svg>
+                {label}
+                {n > 0 && <span className="salas-count">{n}</span>}
+              </span>
             </button>
           ))}
         </div>
+        {/* En pantalla ancha las historias van encima de la gente; en móvil este panel está oculto. */}
+        {!narrow && <Stories slug={room.slug} />}
         <div id="salas-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "users" && (
             <>
@@ -174,33 +205,6 @@ export function RoomView({ room }: { room: Room }) {
         </div>
       </aside>
       {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onAskCamera={(username) => cameras.act({ action: "request", username })} onBuzz={sendBuzz} onClose={() => setPerson(null)} />}
-    </div>
-  );
-}
-
-/** Cinta que se desplaza con las reglas fijadas y los últimos anuncios reales de la sala. */
-function Ticker({ rules, announcements }: { rules: string | null; announcements: { id: number; nickname: string; body: string | null }[] }) {
-  const items = [
-    ...(rules ? [{ key: "reglas", label: "Fijado", text: rules.replace(/\s+/g, " ") }] : []),
-    ...announcements.map((a) => ({ key: String(a.id), label: `Anuncio · ${a.nickname}`, text: a.body ?? "" })),
-  ];
-  if (items.length === 0) return null;
-  const chars = items.reduce((n, i) => n + i.label.length + i.text.length, 0);
-  const track = (hidden: boolean) => (
-    <ul aria-hidden={hidden || undefined}>
-      {items.map((i) => (
-        <li key={i.key}>
-          <span className="mono text-accent-ink">{i.label}</span> {i.text}
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <div className="salas-ticker" role="region" aria-label="Reglas y anuncios de la sala" tabIndex={0}>
-      <div className="salas-ticker-track" style={{ ["--ticker-s" as string]: `${Math.max(20, Math.round(chars * 0.22))}s` }}>
-        {track(false)}
-        {track(true)}
-      </div>
     </div>
   );
 }

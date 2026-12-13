@@ -11,6 +11,8 @@ const EMPTY: CameraState = { on: false, monitors: [], incoming: [], outgoing: []
 export function useCameras(room: string, enabled: boolean, tick: number) {
   const [state, setState] = useState<CameraState>(EMPTY);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState(0);
+  const reload = useCallback(() => setAsked((n) => n + 1), []);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
@@ -21,7 +23,7 @@ export function useCameras(room: string, enabled: boolean, tick: number) {
     return () => {
       alive = false;
     };
-  }, [room, enabled, tick]);
+  }, [room, enabled, tick, asked]);
   const act = useCallback(
     async (body: Record<string, string>) => {
       setError(null);
@@ -31,7 +33,7 @@ export function useCameras(room: string, enabled: boolean, tick: number) {
     },
     [room],
   );
-  return { state, error, act, fail: setError };
+  return { state, error, act, fail: setError, reload };
 }
 
 /** Solo lo pendiente: solicitudes recibidas (aceptar o rechazar) y enviadas (cancelar). Al responderse desaparecen; los accesos activos se mostrarán con el video. */
@@ -65,6 +67,66 @@ export function CameraRequests({ cameras }: { cameras: ReturnType<typeof useCame
   );
 }
 
+/** Cuánto hay que correr algo que ocupa de `left` a `right` para que quede dentro, con 8 px de margen. */
+export const intoView = (left: number, right: number, width: number) => (right > width - 8 ? width - 8 - right : left < 8 ? 8 - left : 0);
+
+const keepInView = (el: HTMLDivElement | null) => {
+  if (!el) return;
+  const { left, right } = el.getBoundingClientRect();
+  const shift = intoView(left, right, window.innerWidth);
+  if (shift) el.style.marginLeft = `${shift}px`;
+};
+
+/** Las personas que ven mi cámara ahora, con el botón para quitarlas. La moderación no se puede quitar: solo apagando. */
+export function ViewersMenu({ sharing, monitors, onRemove }: { sharing: CameraState["sharing"]; monitors: CameraState["monitors"]; onRemove: (id: string) => void }) {
+  const staff = new Set(monitors.map((m) => m.id));
+  return (
+    <div ref={keepInView} className="salas-eye-menu" role="group" aria-label="Quienes te ven">
+      {!sharing.length && <p className="muted">Nadie te está viendo.</p>}
+      {sharing.map((r) => (
+        <div key={r.id} className="salas-eye-row">
+          <span className="min-w-0 flex-1 truncate">{r.nickname}</span>
+          {staff.has(r.id) ? (
+            <span className="muted">Moderación</span>
+          ) : (
+            <button type="button" className="btn !px-2 !py-0.5 !text-[0.62rem]" aria-label={`Quitar a ${r.nickname}`} onClick={() => onRemove(r.id)}>
+              Quitar
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** El ojo de mi ventana: cuántas personas me ven y, al tocarlo, quiénes son. */
+function Viewers({ cameras }: { cameras: Omit<ReturnType<typeof useCameras>, "reload"> & { reload?: () => void } }) {
+  const { state, act, reload } = cameras;
+  const [open, setOpen] = useState(false);
+  return (
+    // Los toques aquí no deben arrastrar la ventana.
+    <span className="salas-eye" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" && setOpen(false))}>
+      <button
+        type="button"
+        className="salas-eye-btn"
+        aria-label={`Quién te está viendo: ${state.sharing.length}`}
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) reload?.(); // quien salió de la sala no avisa: se pregunta al abrir
+          setOpen(!open);
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span className="mono">{state.sharing.length}</span>
+      </button>
+      {open && <ViewersMenu sharing={state.sharing} monitors={state.monitors} onRemove={(id) => void act({ action: "end", id })} />}
+    </span>
+  );
+}
+
 const W = 240;
 const H = 188;
 type Pos = { x: number; y: number };
@@ -73,7 +135,7 @@ type Pos = { x: number; y: number };
  * Una ventana flotante y movible por cada cámara que aceptaron mostrarte (hasta 8). El video llega por LiveKit;
  * si no está disponible, la ventana lo dice en vez de fingir una imagen.
  */
-export function FloatingCameras({ cameras, room, selfTrack }: { cameras: ReturnType<typeof useCameras>; room: string; /** Mi propia imagen, tal como se está transmitiendo. */ selfTrack: LocalVideoTrack | null }) {
+export function FloatingCameras({ cameras, room, selfTrack }: { cameras: Omit<ReturnType<typeof useCameras>, "reload"> & { reload?: () => void }; room: string; /** Mi propia imagen, tal como se está transmitiendo. */ selfTrack: LocalVideoTrack | null }) {
   const { state, act } = cameras;
   const [pos, setPos] = useState<Record<string, Pos>>({});
   const [top, setTop] = useState<string | null>(null);
@@ -124,6 +186,7 @@ export function FloatingCameras({ cameras, room, selfTrack }: { cameras: ReturnT
               }}
             >
               <span className="salas-cam-name">{r.name}</span>
+              {r.id === "yo" && <Viewers cameras={cameras} />}
               <button type="button" aria-label={r.close} onPointerDown={(e) => e.stopPropagation()} onClick={r.end}>
                 ✕
               </button>
