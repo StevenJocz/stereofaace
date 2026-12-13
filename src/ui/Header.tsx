@@ -75,7 +75,9 @@ export function Header() {
   return (
     <>
       <header
-        className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur-md transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+        // Con el menú abierto la cabecera va encima de él: si no, el botón «Cerrar» queda tapado.
+        data-menu-open={open || undefined}
+        className="sticky top-0 z-40 data-menu-open:z-[60] border-b border-line bg-bg/85 backdrop-blur-md transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
         style={{ transform: hidden && !open ? "translateY(-100%)" : "none" }}
       >
         <div className="wrap grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 xl:grid-cols-[1fr_auto_1fr]">
@@ -158,7 +160,7 @@ export function Header() {
               <Link
                 href={n.href}
                 onClick={() => setOpen(false)}
-                className="display t-xl"
+                className="display t-xl max-[480px]:!text-[min(var(--step-4),8.8vw)]"
                 style={{ ["--i" as string]: i }}
               >
                 {n.label}

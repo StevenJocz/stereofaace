@@ -123,6 +123,18 @@
   min-width: 0;
   min-height: 0;
 }
+/* Zona de mensajes: las notas van detrás de la conversación. */
+.salas-feed {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.salas-feed > .chat-list {
+  position: relative;
+  z-index: 1;
+}
 .salas-head {
   display: flex;
   align-items: center;
@@ -1031,3 +1043,196 @@ button.chat-media-link { display: block; padding: 0; border: 0; background: none
 .salas-room[data-buzz] { animation: salas-buzz 0.8s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
 .salas-buzz-note { margin: 0; padding: 0.45rem 0.9rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent-ink) 12%, transparent); font-size: 0.8rem; animation: salas-slide-up 0.25s ease both; }
 @media (prefers-reduced-motion: reduce) { .salas-room[data-buzz] { animation: none; } .salas-buzz-note { animation: none; } }
+
+/* Móvil: la conversación y las salas mandan. Todo lo de abajo solo aplica a pantallas angostas. */
+.salas-switch,
+.salas-narrow {
+  display: none;
+}
+@media (max-width: 700px) {
+  /* El reproductor grande tapaba media pantalla; en salas se controla desde el botón de la cabecera. */
+  :root:has(.salas) .radio-bar {
+    display: none;
+  }
+  .salas {
+    height: calc(100dvh - var(--radio-h, 0px) - 3.75rem);
+    min-height: 0;
+  }
+  .salas-wide {
+    display: none;
+  }
+  .salas-narrow {
+    display: inline;
+  }
+
+  /* Navegación inferior en una fila; dentro de una sala la reemplaza la tira de salas. */
+  .salas-bottom .salas-nav {
+    display: flex;
+    justify-content: center;
+    gap: 0.4rem;
+    width: auto;
+    padding: 0.55rem 0.8rem;
+  }
+  .salas-bottom .salas-nav > span {
+    font-size: 0.9rem;
+  }
+  .salas:has(.salas-room) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .salas:has(.salas-room) .salas-bottom {
+    display: none;
+  }
+
+  /* Cabecera de la sala en una sola fila. */
+  .salas-head {
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    padding-block: 0.4rem;
+  }
+  .salas-head-title {
+    flex: 1;
+  }
+  .salas-head h1 {
+    font-size: 1.05rem;
+  }
+  /* El color de la sala ya está en el título y en la tira; el icono solo quitaba sitio. */
+  .salas-head-title .salas-room-icon {
+    display: none;
+  }
+  .salas-head-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .salas-head-actions .btn {
+    padding: 0.3rem 0.6rem !important;
+    font-size: 0.62rem;
+  }
+  .salas-status-text {
+    display: none;
+  }
+
+  .salas-switch {
+    display: flex;
+    flex: none;
+    gap: 0.4rem;
+    overflow-x: auto;
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+  .salas-switch a {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+  .salas-switch a[aria-current="page"] {
+    border-color: var(--room);
+    color: var(--room);
+    background: color-mix(in srgb, var(--room) 14%, transparent);
+  }
+
+  /* Historias en miniatura, sin rótulos. */
+  .salas-stories ul {
+    gap: 0.5rem;
+    padding-block: 0.3rem;
+  }
+  .salas-stories li button {
+    width: auto;
+  }
+  .salas-stories li button > .mono {
+    display: none;
+  }
+  .salas-story,
+  .salas-story-add {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+  .salas-story .chat-avatar {
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+  .salas-story-add {
+    font-size: 1.1rem;
+  }
+  .salas-ticker {
+    font-size: 0.75rem;
+  }
+  .salas-ticker ul {
+    min-width: 100vw;
+  }
+  .salas-ticker li {
+    padding-block: 0.25rem;
+  }
+
+  /* Lobby: que se vean las salas sin desplazar. */
+  .salas-hero {
+    padding: 0.75rem 1rem;
+  }
+  .salas-hero > p {
+    display: none;
+  }
+  .salas-hero h1 {
+    margin: 0;
+    font-size: 1.35rem;
+  }
+  .salas-onair {
+    flex-wrap: nowrap;
+    margin-top: 0.6rem;
+    padding: 0.5rem 0.7rem;
+  }
+  .salas-onair .mono {
+    font-size: 0.6rem;
+  }
+  .salas-onair p {
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+  .salas-onair .btn {
+    flex: none;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.6rem;
+  }
+  .salas-section {
+    padding: 0.75rem 1rem;
+  }
+  .salas-lobby-grid {
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  .salas-room-card {
+    min-height: 0;
+    gap: 0.75rem;
+    padding: 0.7rem;
+    --room-icon: 2.75rem;
+  }
+  .salas-room-body {
+    gap: 0.2rem;
+  }
+  .salas-room-title {
+    font-size: 1.05rem;
+  }
+  .salas-room-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 0.8rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+  .salas-room-go {
+    display: none;
+  }
+
+  /* Con el teclado abierto se quita lo que no sea conversación. */
+  .salas:has(.chat-bar-input:focus) :is(.salas-switch, .salas-stories, .salas-ticker) {
+    display: none;
+  }
+}

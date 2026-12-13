@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Network } from "@/modules/spaces/public";
+import { CommunityInvite } from "@/ui/community/CommunityInvite";
 import { SpacesNetwork } from "./SpacesNetwork";
 import { Crosshair, TopoLines } from "./TopoLines";
 
@@ -56,6 +57,7 @@ export function SpacesShowcase({ network, signedIn }: { network: Network; signed
               {network.total === 1 ? "1 persona ya tiene su Space" : `${new Intl.NumberFormat("es-CO").format(network.total)} personas ya tienen su Space`}
             </p>
           )}
+          <CommunityInvite />
         </div>
 
         <div data-reveal data-delay="0.1">

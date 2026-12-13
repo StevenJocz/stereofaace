@@ -84,7 +84,7 @@ export function StatusPicker({ value, onChange }: { value: Status; onChange: (s:
     <div className="salas-status-pick" ref={box} data-status={value}>
       <button type="button" className="salas-status-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Tu estado: ${STATUS_LABEL[value]}`} onClick={() => setOpen(!open)}>
         <span className="salas-status-dot" aria-hidden="true" />
-        {STATUS_LABEL[value]}
+        <span className="salas-status-text">{STATUS_LABEL[value]}</span>
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>

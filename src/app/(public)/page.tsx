@@ -13,6 +13,7 @@ import { Rail, type RailItem } from "@/ui/Rail";
 import { TodaySchedule } from "@/ui/radio/TodaySchedule";
 import { HomeSkeleton } from "@/ui/Skeleton";
 import { SpacesShowcase } from "@/ui/spaces/SpacesShowcase";
+import { CommunityBanner } from "@/ui/community/CommunityInvite";
 import { FeaturedEvent } from "@/ui/FeaturedEvent";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getNetwork } from "@/modules/spaces/public";
@@ -236,6 +237,8 @@ async function HomeContent() {
           </aside>
         </div>
       </div>
+
+      <CommunityBanner signedIn={me !== null} />
 
       {/* RIEL DE CATEGORÍAS: anclas reales a las secciones de esta página */}
       <nav aria-label="Categorías" className="wrap mt-6">

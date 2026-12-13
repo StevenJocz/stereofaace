@@ -1,0 +1,173 @@
+/* Franja «Únete a la comunidad»: chat ilustrado. Sin movimiento, se ve como una conversación quieta. */
+.cm-banner {
+  position: relative;
+  display: grid;
+  gap: 1.25rem;
+  overflow: hidden;
+  padding: 1.25rem;
+  border: 1px solid var(--accent-ink);
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle at 85% 20%, color-mix(in srgb, #a78bfa 22%, transparent), transparent 55%),
+    color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+.cm-chat {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 0.55rem;
+}
+/* Ventana del chat: cuatro mensajes a la vista; arriba se desvanecen. Cada fila mide lo mismo para subir de una en una. */
+.cm-feed {
+  --cm-row: 2.9rem;
+  overflow: hidden;
+  height: calc(var(--cm-row) * 4);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32%);
+  mask-image: linear-gradient(to bottom, transparent, #000 32%);
+}
+.cm-msg {
+  height: var(--cm-row);
+}
+.cm-msg,
+.cm-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.cm-mine {
+  flex-direction: row-reverse;
+}
+.cm-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid var(--c);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 20%, var(--panel-2));
+  color: var(--c);
+}
+.cm-bubble,
+.cm-typing {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--panel-2);
+  font-size: 0.85rem;
+}
+.cm-mine .cm-bubble {
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--c) 18%, var(--panel-2));
+}
+.cm-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 2rem;
+}
+.cm-typing i {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--c);
+}
+.cm-note {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0;
+  color: var(--accent-ink);
+  font-size: 1.3rem;
+  opacity: 0;
+}
+.cm-note + .cm-note {
+  right: 2.2rem;
+  color: #a78bfa;
+}
+@media (min-width: 900px) {
+  .cm-banner {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: center;
+    padding: 1.75rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cm-banner {
+    animation: cm-glow 3.6s ease-in-out infinite;
+  }
+  .cm-track {
+    animation: cm-rise 10.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+  .cm-typing i {
+    animation: cm-dot 1s ease-in-out infinite;
+  }
+  .cm-typing i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .cm-typing i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .cm-note {
+    animation: cm-float 3.4s ease-in infinite;
+  }
+  .cm-note + .cm-note {
+    animation-delay: 1.7s;
+  }
+  .cm-cta {
+    animation: cm-pulse 2s ease-out infinite;
+  }
+}
+/* Seis mensajes: sube una fila, se queda un momento y entra el siguiente. */
+@keyframes cm-rise {
+  0% { transform: translateY(0); }
+  6.50%, 16.67% { transform: translateY(calc(var(--cm-row) * -1)); }
+  23.17%, 33.33% { transform: translateY(calc(var(--cm-row) * -2)); }
+  39.83%, 50.00% { transform: translateY(calc(var(--cm-row) * -3)); }
+  56.50%, 66.67% { transform: translateY(calc(var(--cm-row) * -4)); }
+  73.17%, 83.33% { transform: translateY(calc(var(--cm-row) * -5)); }
+  89.83%, 100.00% { transform: translateY(calc(var(--cm-row) * -6)); }
+}
+@keyframes cm-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.4; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@keyframes cm-float {
+  0% { opacity: 0; transform: translateY(0) rotate(-8deg); }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-7rem) rotate(14deg); }
+}
+@keyframes cm-glow {
+  50% { box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+@keyframes cm-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 12px transparent; }
+}
+
+/* Notas flotantes del chat: cada carril mide lo que la sala y sube entero, así la nota recorre todo el espacio. */
+.fn-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fn-lane {
+  position: absolute;
+  inset-block: 0;
+  display: none;
+  align-items: flex-end;
+  line-height: 1;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fn-lane {
+    display: flex;
+    animation: fn-rise linear infinite;
+  }
+}
+@keyframes fn-rise {
+  0% { opacity: 0; transform: translateY(0) rotate(-10deg); }
+  15%, 70% { opacity: 0.45; }
+  50% { transform: translateY(-50%) translateX(0.8rem) rotate(10deg); }
+  100% { opacity: 0; transform: translateY(-100%) rotate(-8deg); }
+}

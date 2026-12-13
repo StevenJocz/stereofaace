@@ -6,6 +6,7 @@ import { postJson } from "@/ui/chat/chat-client";
 import type { Person } from "@/modules/chat/presence";
 import type { Room } from "@/modules/chat/rooms";
 import { Composer } from "@/ui/chat/Composer";
+import { FloatingNotes } from "@/ui/community/FloatingNotes";
 import { MessageList } from "@/ui/chat/MessageList";
 import { ModBar, ROLE_LABEL } from "@/ui/chat/MessageMenu";
 import { useChatStream } from "@/ui/chat/useChatStream";
@@ -69,14 +70,25 @@ export function RoomView({ room }: { room: Room }) {
             {viewer?.signedIn && !viewer.guest && <StatusPicker value={presence.status} onChange={presence.setStatus} />}
             {viewer?.signedIn && !viewer.guest && (
               <button type="button" className="btn !px-3 !py-1" aria-pressed={cameras.state.on} title="Transmite tu cámara a quien tú aceptes. Puedes apagarla cuando quieras." onClick={() => void cameras.act({ action: cameras.state.on ? "off" : "on" })}>
-                {cameras.state.on ? "Apagar cámara" : "Encender cámara"}
+                <span className="salas-wide">{cameras.state.on ? "Apagar " : "Encender "}</span>
+                <span className="salas-cam-word">cámara</span>
               </button>
             )}
             <button type="button" className="btn salas-info-toggle !px-3 !py-1" aria-expanded={info} onClick={() => setInfo(!info)}>
-              {info ? "Chat" : "Sala"}
+              {info ? "Chat" : <><span className="salas-wide">Sala</span><span className="salas-narrow">Gente{online > 0 && ` ${online}`}</span></>}
             </button>
           </div>
         </header>
+        {/* En móvil, cambiar de sala está siempre a un toque. */}
+        <nav className="salas-switch" aria-label="Cambiar de sala">
+          <Link href="/salas">Todas</Link>
+          {lobby?.rooms.map((r) => (
+            <Link key={r.id} href={`/salas/${r.slug}`} aria-current={r.slug === room.slug ? "page" : undefined} style={{ ["--room" as string]: roomLook(r.slug).color }}>
+              {r.title}
+              {r.online > 0 && <span className="salas-count">{r.online}</span>}
+            </Link>
+          ))}
+        </nav>
         <Stories slug={room.slug} />
         {buzzNote && <p className="salas-buzz-note" role="status">{buzzNote}</p>}
         <CameraRequests cameras={cameras} />
@@ -87,16 +99,19 @@ export function RoomView({ room }: { room: Room }) {
         ) : (
           <>
             {me?.canModerate && <ModBar speakersOnly={speakersOnly} room={room.slug} />}
-            <MessageList
-              notices={notices}
-              roomTitle={room.title}
-              // Los anuncios van en la cinta de arriba, no en la conversación.
-              messages={messages.filter((m) => m.kind !== "announcement")}
-              me={me}
-              hasMore={hasMore}
-              loadOlder={loadOlder}
-              onPerson={(m) => setPerson({ messageId: m.id, nickname: m.nickname, role: m.role, mine: m.mine, guest: m.guest })}
-            />
+            <div className="salas-feed">
+              <FloatingNotes />
+              <MessageList
+                notices={notices}
+                roomTitle={room.title}
+                // Los anuncios van en la cinta de arriba, no en la conversación.
+                messages={messages.filter((m) => m.kind !== "announcement")}
+                me={me}
+                hasMore={hasMore}
+                loadOlder={loadOlder}
+                onPerson={(m) => setPerson({ messageId: m.id, nickname: m.nickname, role: m.role, mine: m.mine, guest: m.guest })}
+              />
+            </div>
             <Composer room={room.slug} viewer={viewer} me={me} speakersOnly={speakersOnly} onSent={addLocal} placeholder={`Escribe en ${room.title}…`} />
           </>
         )}
