@@ -3,6 +3,7 @@ import type { Db } from "@/lib/db";
 import { spaceAssets, spaceFollows, spaceProfiles, DEFAULT_PRIVACY } from "@/modules/spaces/schema";
 import { assetUrl } from "@/modules/spaces/profile";
 import { users } from "@/modules/users/schema";
+import { guestNames } from "./guests";
 import { blockedIds } from "./blocks";
 import { isRoomRole, type ChatRole } from "./roles";
 import { roomMembers } from "./schema";
@@ -88,13 +89,13 @@ export const countByRoom = (): Map<string, number> => new Map([...rooms].map(([i
 export const userIdsIn = (roomId: string): string[] => [...(rooms.get(roomId)?.values() ?? [])].flatMap((e) => (e.userId ? [e.userId] : []));
 const onlineUserIds = (): string[] => [...new Set([...rooms.keys()].flatMap(userIdsIn))];
 
-export type Person = { nickname: string; username: string | null; avatarUrl: string | null; verified: boolean; role: Exclude<ChatRole, "member"> | null; /** Tiene la cámara encendida en esta sala. */ camera: boolean; status: PresenceStatus };
+export type Person = { nickname: string; username: string | null; avatarUrl: string | null; verified: boolean; role: Exclude<ChatRole, "member"> | null; /** Tiene la cámara encendida en esta sala. */ camera: boolean; status: PresenceStatus; /** Entró con nombre, sin cuenta. */ guest?: boolean; /** Es quien está mirando la lista. */ self?: boolean };
 
 /**
  * Convierte cuentas en lo que se puede enseñar de ellas: quien se oculta o está desactivado no sale; sin Space
  * publicado, solo el nombre. Nunca incluye ids.
  */
-async function describe(db: Db, ids: string[], roomId: string | null): Promise<Person[]> {
+async function describe(db: Db, ids: string[], roomId: string | null, selfId: string | null = null): Promise<Person[]> {
   if (ids.length === 0) return [];
   const rows = await db
     .select({ id: users.id, name: users.name, siteRole: users.role, username: spaceProfiles.username, displayName: spaceProfiles.displayName, status: spaceProfiles.status, privacy: spaceProfiles.privacy, badge: spaceProfiles.badgeVerifiedAt, avatarKey: spaceAssets.storageKey })
@@ -113,6 +114,7 @@ async function describe(db: Db, ids: string[], roomId: string | null): Promise<P
       const published = r.status === "published";
       const local = roles.get(r.id);
       return {
+        ...(r.id === selfId ? { self: true } : {}),
         nickname: r.displayName ?? r.name,
         username: published ? r.username : null,
         avatarUrl: published && r.avatarKey ? assetUrl(r.avatarKey) : null,
@@ -127,7 +129,10 @@ async function describe(db: Db, ids: string[], roomId: string | null): Promise<P
 
 export async function peopleIn(db: Db, roomId: string, viewerId: string | null): Promise<Person[]> {
   const blocked = new Set(viewerId ? await blockedIds(db, viewerId) : []);
-  return describe(db, userIdsIn(roomId).filter((id) => !blocked.has(id)).slice(0, 100), roomId);
+  const accounts = await describe(db, userIdsIn(roomId).filter((id) => !blocked.has(id)).slice(0, 100), roomId, viewerId);
+  const anonymous = [...(rooms.get(roomId) ?? [])].filter(([, e]) => e.userId === null).map(([key]) => key);
+  const guests = (await guestNames(db, anonymous)).map((nickname): Person => ({ nickname, username: null, avatarUrl: null, verified: false, role: null, camera: false, status: "online", guest: true }));
+  return [...accounts, ...guests];
 }
 
 /** Personas que sigue `viewerId` y están conectadas en alguna sala. */

@@ -121,7 +121,8 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
           return;
         }
         if (e.type === "cameras") {
-          if (q.user && e.userIds.includes(q.user.id)) send("cameras", {});
+          const me = q.user?.id ?? q.guest?.clientId;
+          if (me && e.userIds.includes(me)) send("cameras", {});
           return;
         }
         if (e.type === "buzz") {

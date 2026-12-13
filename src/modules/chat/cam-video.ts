@@ -4,7 +4,8 @@ import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import type { SessionUser } from "@/modules/users/auth";
 import { apiUrlOf } from "@/modules/video/livekit";
-import { cameraOn, userIdsIn } from "./presence";
+import { assertGuestAllowed, type Guest } from "./guests";
+import { cameraOn, connectionsOf, userIdsIn } from "./presence";
 import { chatPowers } from "./roles";
 import { chatCameraRequests } from "./schema";
 
@@ -92,18 +93,22 @@ export async function publishToken(_db: Db, roomId: string, user: { id: string; 
 }
 
 /** Token para ver la cámara de una solicitud vigente. Sin solicitud aceptada (o de moderación), no hay token. */
-export async function watchToken(db: Db, roomId: string, viewer: SessionUser, requestId: string): Promise<CamToken> {
+export async function watchToken(db: Db, roomId: string, viewer: SessionUser | Guest, requestId: string): Promise<CamToken> {
+  const guest = "clientId" in viewer ? viewer : null;
+  const account = "clientId" in viewer ? null : viewer;
+  const key = guest?.clientId ?? viewer.id;
+  if (guest) await assertGuestAllowed(db, guest);
   const [row] = await db
     .select()
     .from(chatCameraRequests)
-    .where(and(eq(chatCameraRequests.id, requestId), eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.viewerId, viewer.id), inArray(chatCameraRequests.status, ["accepted", "monitor"])));
+    .where(and(eq(chatCameraRequests.id, requestId), eq(chatCameraRequests.conversationId, roomId), account ? eq(chatCameraRequests.viewerId, account.id) : eq(chatCameraRequests.guestId, viewer.id), inArray(chatCameraRequests.status, ["accepted", "monitor"])));
   if (!row) throw new DomainError("not_found", "Esa solicitud ya no existe.");
   // El acceso de moderación solo vale mientras quien mira siga pudiendo moderar la sala.
-  if (row.status === "monitor" && !(await chatPowers(db, { id: viewer.id, role: viewer.role }, roomId)).canModerate) throw new DomainError("not_found", "Esa solicitud ya no existe.");
-  if (!userIdsIn(roomId).includes(viewer.id)) throw new DomainError("camera_not_present", "Entra a la sala para ver cámaras.");
+  if (row.status === "monitor" && !(account && (await chatPowers(db, { id: account.id, role: account.role }, roomId)).canModerate)) throw new DomainError("not_found", "Esa solicitud ya no existe.");
+  if (connectionsOf(roomId, key) === 0) throw new DomainError("camera_not_present", "Entra a la sala para ver cámaras.");
   if (!cameraOn(roomId, row.ownerId)) throw new DomainError("camera_off", "Esa persona ya no tiene la cámara encendida.");
   const room = camRoomName(roomId, row.ownerId);
-  const t = await requireGateway().mint({ mode: "watch", room, identity: viewerId(viewer.id), name: viewer.name ?? "Espectador" });
+  const t = await requireGateway().mint({ mode: "watch", room, identity: viewerId(key), name: guest?.nickname ?? account?.name ?? "Espectador" });
   return { ...t, room };
 }
 

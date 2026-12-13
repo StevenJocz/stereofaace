@@ -3,25 +3,24 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { postJson } from "@/ui/chat/chat-client";
-import type { Person } from "@/modules/chat/presence";
 import type { Room } from "@/modules/chat/rooms";
 import { Composer } from "@/ui/chat/Composer";
 import { FloatingNotes } from "@/ui/community/FloatingNotes";
 import { MessageList } from "@/ui/chat/MessageList";
-import { ModBar, ROLE_LABEL } from "@/ui/chat/MessageMenu";
+import { ModBar } from "@/ui/chat/MessageMenu";
 import { useChatStream } from "@/ui/chat/useChatStream";
-import { Avatar } from "./Avatar";
 import { ProfileSheet, type SheetTarget } from "./ProfileSheet";
 import { useLobby } from "./Shell";
 import { Stories } from "./Stories";
+import { PeopleList } from "./PeopleList";
 import { RoomIcon, roomLook } from "./roomLook";
-import { STATUS_LABEL, StatusPicker, usePresenceStatus } from "./Status";
+import { StatusPicker, usePresenceStatus } from "./Status";
 import { CameraRequests, FloatingCameras, useCameras, usePublishCamera } from "./Cameras";
 
 export function RoomView({ room }: { room: Room }) {
   const { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, buzz, people, online, loadOlder, addLocal } = useChatStream(true, room.slug);
-  const cameras = useCameras(room.slug, Boolean(viewer?.signedIn && !viewer.guest), camerasTick);
-  usePublishCamera(room.slug, cameras.state.on, cameras.act, cameras.fail);
+  const cameras = useCameras(room.slug, Boolean(viewer?.signedIn || viewer?.guest), camerasTick);
+  const selfTrack = usePublishCamera(room.slug, cameras.state.on, cameras.act, cameras.fail);
   const [person, setPerson] = useState<SheetTarget | null>(null);
   const [info, setInfo] = useState(false);
   const [tab, setTab] = useState<"users" | "friends" | "rooms">("users");
@@ -47,8 +46,8 @@ export function RoomView({ room }: { room: Room }) {
     const r = await postJson("/api/chat/buzz", { room: room.slug, username });
     return r.ok ? null : r.error;
   } : undefined;
-  // Solo cuentas piden cámara, y no la propia (el servidor lo vuelve a validar).
-  const askCamera = viewer?.signedIn && !viewer.guest ? (username: string) => void cameras.act({ action: "request", username }) : undefined;
+  // Cuentas e invitados con nombre piden cámaras; nunca la propia (el servidor lo vuelve a validar).
+  const askCamera = viewer?.signedIn || viewer?.guest ? (username: string) => void cameras.act({ action: "request", username }) : undefined;
 
   if (full)
     return (
@@ -92,7 +91,7 @@ export function RoomView({ room }: { room: Room }) {
         <Stories slug={room.slug} />
         {buzzNote && <p className="salas-buzz-note" role="status">{buzzNote}</p>}
         <CameraRequests cameras={cameras} />
-        <FloatingCameras cameras={cameras} room={room.slug} />
+        <FloatingCameras cameras={cameras} room={room.slug} selfTrack={selfTrack} />
         <Ticker rules={room.rules} announcements={messages.filter((m) => m.kind === "announcement" && m.body).slice(-5)} />
         {config && !config.enabled ? (
           <p className="chat-off">El chat está en pausa. Vuelve cuando haya transmisión en vivo.</p>
@@ -176,46 +175,6 @@ export function RoomView({ room }: { room: Room }) {
       </aside>
       {person && <ProfileSheet key={person.messageId ?? person.username} target={person} signedIn={Boolean(viewer?.signedIn)} onAskCamera={(username) => cameras.act({ action: "request", username })} onBuzz={sendBuzz} onClose={() => setPerson(null)} />}
     </div>
-  );
-}
-
-function PeopleList({ people, onPick, onAskCamera }: { people: Person[]; onPick: (t: SheetTarget) => void; onAskCamera?: (username: string) => void }) {
-  return (
-    <ul className="salas-cards">
-      {people.map((p, i) => (
-        <li key={p.username ?? `${p.nickname}-${i}`} className="salas-card salas-person" data-rank={p.role ?? undefined}>
-          <span className="salas-person-avatar">
-            <Avatar nickname={p.nickname} url={p.avatarUrl} role={p.role} />
-            <span className="salas-online-dot" data-status={p.status} data-label={STATUS_LABEL[p.status]} tabIndex={0} role="img" aria-label={STATUS_LABEL[p.status]} />
-          </span>
-          <span className="salas-person-main">
-            <span className={p.role ? `salas-name role-${p.role}` : "salas-name"}>{p.nickname}</span>
-            {p.role && <span className={`chat-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>}
-          </span>
-          {p.camera &&
-            (onAskCamera && p.username ? (
-              <button type="button" className="salas-cam-live" aria-label={`Pedir ver la cámara de ${p.nickname}`} title="Pedir ver su cámara" onClick={() => onAskCamera(p.username!)}>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="2" y="6" width="13" height="12" rx="2" />
-                <path d="m15 10 6-3v10l-6-3z" />
-              </svg>
-              </button>
-            ) : (
-              <span className="salas-cam-live" role="img" aria-label="Tiene la cámara encendida">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="2" y="6" width="13" height="12" rx="2" />
-                <path d="m15 10 6-3v10l-6-3z" />
-              </svg>
-              </span>
-            ))}
-          {p.username && (
-            <button type="button" className="salas-dots" aria-label={`Opciones de ${p.nickname}`} aria-haspopup="dialog" onClick={() => onPick({ username: p.username!, nickname: p.nickname, role: p.role, camera: p.camera })}>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

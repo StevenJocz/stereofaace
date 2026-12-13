@@ -304,9 +304,9 @@ export const chatCameraRequests = pgTable(
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
-    viewerId: uuid("viewer_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    /** Quien pide: una cuenta (`viewerId`) o un invitado (`guestId`), nunca los dos. */
+    viewerId: uuid("viewer_id").references(() => users.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id").references(() => chatGuests.id, { onDelete: "cascade" }),
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),

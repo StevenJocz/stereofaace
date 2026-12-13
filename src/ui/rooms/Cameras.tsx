@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Room as LkRoom } from "livekit-client";
+import type { LocalVideoTrack, Room as LkRoom } from "livekit-client";
 import type { CameraState } from "@/modules/chat/cameras";
 import { postJson } from "@/ui/chat/chat-client";
 
@@ -73,7 +73,7 @@ type Pos = { x: number; y: number };
  * Una ventana flotante y movible por cada cámara que aceptaron mostrarte (hasta 8). El video llega por LiveKit;
  * si no está disponible, la ventana lo dice en vez de fingir una imagen.
  */
-export function FloatingCameras({ cameras, room }: { cameras: ReturnType<typeof useCameras>; room: string }) {
+export function FloatingCameras({ cameras, room, selfTrack }: { cameras: ReturnType<typeof useCameras>; room: string; /** Mi propia imagen, tal como se está transmitiendo. */ selfTrack: LocalVideoTrack | null }) {
   const { state, act } = cameras;
   const [pos, setPos] = useState<Record<string, Pos>>({});
   const [top, setTop] = useState<string | null>(null);
@@ -89,17 +89,21 @@ export function FloatingCameras({ cameras, room }: { cameras: ReturnType<typeof 
   };
   const clamp = (p: Pos): Pos => ({ x: Math.min(Math.max(0, p.x), window.innerWidth - width), y: Math.min(Math.max(0, p.y), window.innerHeight - 40) });
   const move = (id: string, p: Pos) => setPos((cur) => ({ ...cur, [id]: clamp(p) }));
-  if (!state.watching.length) return null;
+  const windows = [
+    ...(state.on ? [{ id: "yo", name: "Tu cámara", label: "Tu cámara", close: "Apagar tu cámara", move: "Mover tu ventana", body: <SelfVideo track={selfTrack} />, end: () => void act({ action: "off" }) }] : []),
+    ...state.watching.map((r) => ({ id: r.id, name: r.nickname, label: `Cámara de ${r.nickname}`, close: `Dejar de ver a ${r.nickname}`, move: `Mover la ventana de ${r.nickname}`, body: <CameraVideo room={room} requestId={r.id} />, end: () => void act({ action: "end", id: r.id }) })),
+  ];
+  if (!windows.length) return null;
   return (
     <>
-      {state.watching.map((r, i) => {
+      {windows.map((r, i) => {
         const p = pos[r.id] ?? spot(i);
         return (
-          <div key={r.id} className="salas-cam-win" role="dialog" aria-label={`Cámara de ${r.nickname}`} style={{ left: p.x, top: p.y, width, zIndex: top === r.id ? 60 : 50 }} onPointerDown={() => setTop(r.id)}>
+          <div key={r.id} className="salas-cam-win" role="dialog" aria-label={r.label} style={{ left: p.x, top: p.y, width, zIndex: top === r.id ? 60 : 50 }} onPointerDown={() => setTop(r.id)}>
             <div
               className="salas-cam-bar"
               tabIndex={0}
-              aria-label={`Mover la ventana de ${r.nickname}. Usa las flechas del teclado.`}
+              aria-label={`${r.move}. Usa las flechas del teclado.`}
               onPointerDown={(e) => {
                 const start = { x: e.clientX - p.x, y: e.clientY - p.y };
                 const el = e.currentTarget;
@@ -119,17 +123,40 @@ export function FloatingCameras({ cameras, room }: { cameras: ReturnType<typeof 
                 move(r.id, { x: p.x + d[0], y: p.y + d[1] });
               }}
             >
-              <span className="salas-cam-name">{r.nickname}</span>
-              <button type="button" aria-label={`Dejar de ver a ${r.nickname}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => void act({ action: "end", id: r.id })}>
+              <span className="salas-cam-name">{r.name}</span>
+              <button type="button" aria-label={r.close} onPointerDown={(e) => e.stopPropagation()} onClick={r.end}>
                 ✕
               </button>
             </div>
             <div className="salas-cam-view" style={{ height: viewH }}>
-              <CameraVideo room={room} requestId={r.id} />
+              {r.body}
             </div>
           </div>
         );
       })}
+    </>
+  );
+}
+
+/** Mi propia imagen, en espejo como en cualquier videollamada. */
+function SelfVideo({ track }: { track: LocalVideoTrack | null }) {
+  const box = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !track) return;
+    track.attach(el);
+    return () => {
+      track.detach(el);
+    };
+  }, [track]);
+  return (
+    <>
+      <video ref={box} className="salas-cam-video salas-cam-self" data-live={Boolean(track)} autoPlay playsInline muted />
+      {!track && (
+        <span className="mono salas-cam-msg" role="status">
+          Abriendo tu cámara…
+        </span>
+      )}
     </>
   );
 }
@@ -140,9 +167,16 @@ const tokenFor = async (room: string, body: Record<string, string>): Promise<{ o
   return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
 };
 
+/** Apaga la cámara y después muestra por qué (en ese orden: cada acción limpia el aviso anterior). */
+export async function turnOffWithReason(act: (b: Record<string, string>) => Promise<boolean>, fail: (m: string) => void, reason: string): Promise<void> {
+  await act({ action: "off" });
+  fail(reason);
+}
+
 /** Publica la propia cámara en LiveKit mientras esté encendida en la sala; si no se puede, la apaga y avisa. */
 export function usePublishCamera(room: string, on: boolean, act: (b: Record<string, string>) => Promise<boolean>, fail: (m: string) => void) {
   const lk = useRef<LkRoom | null>(null);
+  const [track, setTrack] = useState<LocalVideoTrack | null>(null);
   useEffect(() => {
     if (!on) return;
     let alive = true;
@@ -150,8 +184,7 @@ export function usePublishCamera(room: string, on: boolean, act: (b: Record<stri
       const t = await tokenFor(room, { mode: "publish" });
       if (!alive) return;
       if (!t.ok) {
-        fail(t.error);
-        void act({ action: "off" });
+        void turnOffWithReason(act, fail, t.error);
         return;
       }
       try {
@@ -160,19 +193,21 @@ export function usePublishCamera(room: string, on: boolean, act: (b: Record<stri
         lk.current = r;
         await r.connect(t.data.url, t.data.token);
         if (!alive) return void r.disconnect();
-        await r.localParticipant.setCameraEnabled(true); // aquí el navegador pide permiso de cámara; sin micrófono
+        const published = await r.localParticipant.setCameraEnabled(true); // aquí el navegador pide permiso de cámara; sin micrófono
+        if (alive) setTrack((published?.videoTrack as LocalVideoTrack | undefined) ?? null);
       } catch {
         if (!alive) return;
-        fail("No se pudo abrir tu cámara. Revisa el permiso del navegador.");
-        void act({ action: "off" });
+        void turnOffWithReason(act, fail, "No se pudo abrir tu cámara. Revisa el permiso del navegador.");
       }
     })();
     return () => {
       alive = false;
       void lk.current?.disconnect(true);
       lk.current = null;
+      setTrack(null);
     };
   }, [room, on, act, fail]);
+  return track;
 }
 
 type View = "conectando" | "en-vivo" | "error";

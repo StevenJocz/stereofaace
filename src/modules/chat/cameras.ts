@@ -5,10 +5,11 @@ import { spaceProfiles } from "@/modules/spaces/schema";
 import { users } from "@/modules/users/schema";
 import { blockedIds } from "./blocks";
 import { closeOwnerRoom, revokeViewer } from "./cam-video";
+import { assertGuestAllowed, clientOf, type Guest } from "./guests";
 import { publish } from "./hub";
-import { cameraOn, setCamera, userIdsIn } from "./presence";
+import { cameraOn, connectionsOf, setCamera } from "./presence";
 import { chatPowers } from "./roles";
-import { chatCameraRequests } from "./schema";
+import { chatCameraRequests, chatGuests } from "./schema";
 
 /** Cuántas cámaras puede ver una persona a la vez (activas más solicitudes pendientes). */
 export const MAX_WATCHING = 8;
@@ -23,32 +24,42 @@ export type CameraState = { /** Mi cámara está encendida en esta sala. */ on: 
 
 const notify = (...userIds: string[]) => publish({ type: "cameras", userIds });
 
-/** Pedir ver la cámara de `ownerId`. Los dos deben ser cuentas dentro de la sala y no haber bloqueo entre ellos. */
-export async function requestCamera(db: Db, roomId: string, viewerId: string, ownerId: string, now: Date = new Date()): Promise<Row> {
-  if (viewerId === ownerId) throw new DomainError("camera_self", "No puedes pedir tu propia cámara.");
-  const present = new Set(userIdsIn(roomId));
-  if (!present.has(viewerId)) throw new DomainError("camera_not_present", "Entra a la sala para pedir una cámara.");
-  if (!present.has(ownerId)) throw new DomainError("camera_not_present", "Esa persona no está ahora en la sala.");
+/** Quien mira: el id de una cuenta o un invitado con nombre. */
+export type CameraViewer = string | Guest;
+/** Con qué clave está en la sala (y recibe avisos) quien mira. */
+export const viewerKey = (v: CameraViewer) => (typeof v === "string" ? v : v.clientId);
+const keyOfRow = (r: Row) => r.viewerId ?? clientOf(r.guestId!);
+const isViewer = (v: CameraViewer) => (typeof v === "string" ? eq(chatCameraRequests.viewerId, v) : eq(chatCameraRequests.guestId, v.id));
+const inRoom = (roomId: string, key: string) => connectionsOf(roomId, key) > 0;
+
+/** Pedir ver la cámara de `ownerId`. Los dos deben estar dentro de la sala y no haber bloqueo entre ellos. */
+export async function requestCamera(db: Db, roomId: string, viewer: CameraViewer, ownerId: string, now: Date = new Date()): Promise<Row> {
+  const key = viewerKey(viewer);
+  const account = typeof viewer === "string" ? viewer : null;
+  if (key === ownerId) throw new DomainError("camera_self", "No puedes pedir tu propia cámara.");
+  if (typeof viewer !== "string") await assertGuestAllowed(db, viewer, now);
+  if (!inRoom(roomId, key)) throw new DomainError("camera_not_present", "Entra a la sala para pedir una cámara.");
+  if (!inRoom(roomId, ownerId)) throw new DomainError("camera_not_present", "Esa persona no está ahora en la sala.");
   if (!cameraOn(roomId, ownerId)) throw new DomainError("camera_off", "Esa persona no tiene la cámara encendida.");
-  const [who] = await db.select({ role: users.role }).from(users).where(eq(users.id, viewerId));
-  const staff = who ? (await chatPowers(db, { id: viewerId, role: who.role }, roomId)).canModerate : false;
+  const [who] = account ? await db.select({ role: users.role }).from(users).where(eq(users.id, account)) : [];
+  const staff = account && who ? (await chatPowers(db, { id: account, role: who.role }, roomId)).canModerate : false;
   // Mismo mensaje en los dos sentidos: no se revela quién bloqueó a quién. La moderación no queda fuera por un bloqueo.
-  if (!staff && ((await blockedIds(db, ownerId)).includes(viewerId) || (await blockedIds(db, viewerId)).includes(ownerId))) throw new DomainError("camera_blocked", "No puedes pedir la cámara de esta persona.");
-  const mine = await db.select().from(chatCameraRequests).where(and(eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.viewerId, viewerId), inArray(chatCameraRequests.status, ACTIVE)));
+  if (account && !staff && ((await blockedIds(db, ownerId)).includes(account) || (await blockedIds(db, account)).includes(ownerId))) throw new DomainError("camera_blocked", "No puedes pedir la cámara de esta persona.");
+  const mine = await db.select().from(chatCameraRequests).where(and(eq(chatCameraRequests.conversationId, roomId), isViewer(viewer), inArray(chatCameraRequests.status, ACTIVE)));
   if (mine.some((r) => r.ownerId === ownerId)) throw new DomainError("camera_duplicate", "Ya pediste o ya ves la cámara de esta persona.");
-  if (mine.filter((r) => r.status === "pending" || present.has(r.ownerId)).length >= MAX_WATCHING) throw new DomainError("camera_limit", `Ya tienes ${MAX_WATCHING} cámaras entre abiertas y pendientes. Cierra una para pedir otra.`);
+  if (mine.filter((r) => r.status === "pending" || inRoom(roomId, r.ownerId)).length >= MAX_WATCHING) throw new DomainError("camera_limit", `Ya tienes ${MAX_WATCHING} cámaras entre abiertas y pendientes. Cierra una para pedir otra.`);
   const [refused] = staff
     ? []
     : await db
     .select({ id: chatCameraRequests.id })
     .from(chatCameraRequests)
-    .where(and(eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.viewerId, viewerId), eq(chatCameraRequests.ownerId, ownerId), eq(chatCameraRequests.status, "rejected"), gt(chatCameraRequests.answeredAt, new Date(now.getTime() - COOLDOWN_MS))));
+    .where(and(eq(chatCameraRequests.conversationId, roomId), isViewer(viewer), eq(chatCameraRequests.ownerId, ownerId), eq(chatCameraRequests.status, "rejected"), gt(chatCameraRequests.answeredAt, new Date(now.getTime() - COOLDOWN_MS))));
   if (refused) throw new DomainError("camera_cooldown", "Esa persona rechazó tu solicitud hace poco. Inténtalo más tarde.");
   const [row] = await db
     .insert(chatCameraRequests)
-    .values({ conversationId: roomId, viewerId, ownerId, createdAt: now, ...(staff ? { status: "monitor", answeredAt: now } : {}) })
+    .values({ conversationId: roomId, ...(typeof viewer === "string" ? { viewerId: viewer } : { guestId: viewer.id }), ownerId, createdAt: now, ...(staff ? { status: "monitor", answeredAt: now } : {}) })
     .returning();
-  notify(ownerId, viewerId);
+  notify(ownerId, key);
   return row;
 }
 
@@ -61,9 +72,11 @@ export async function setCameraOn(db: Db, roomId: string, userId: string, on: bo
       .set({ status: "ended", answeredAt: new Date() })
       .where(and(eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.ownerId, userId), inArray(chatCameraRequests.status, ACTIVE)))
       .returning();
-    notify(userId, ...ended.map((r) => r.viewerId));
+    notify(userId, ...ended.map(keyOfRow));
     await closeOwnerRoom(roomId, userId);
   }
+  // Al encender también hay que avisar: el navegador de su dueña actualiza el botón y abre su propia vista.
+  if (on) notify(userId);
   publish({ type: "presence", roomId });
 }
 
@@ -75,42 +88,51 @@ export async function answerCameraRequest(db: Db, roomId: string, ownerId: strin
     .where(and(eq(chatCameraRequests.id, id), eq(chatCameraRequests.conversationId, roomId), eq(chatCameraRequests.ownerId, ownerId), eq(chatCameraRequests.status, "pending")))
     .returning();
   if (!row) throw new DomainError("not_found", "Esa solicitud ya no existe.");
-  notify(row.ownerId, row.viewerId);
+  notify(row.ownerId, keyOfRow(row));
 }
 
 /** Quien comparte corta el acceso (salvo el de la moderación: ese solo se corta apagando la cámara), o quien mira deja de ver (o cancela lo que estaba pendiente). */
-export async function endCameraAccess(db: Db, roomId: string, userId: string, id: string, now: Date = new Date()): Promise<void> {
+export async function endCameraAccess(db: Db, roomId: string, user: CameraViewer, id: string, now: Date = new Date()): Promise<void> {
+  const asOwner = typeof user === "string" ? and(eq(chatCameraRequests.ownerId, user), ne(chatCameraRequests.status, "monitor")) : undefined;
   const [row] = await db
     .update(chatCameraRequests)
     .set({ status: "ended", answeredAt: now })
-    .where(and(eq(chatCameraRequests.id, id), eq(chatCameraRequests.conversationId, roomId), inArray(chatCameraRequests.status, ACTIVE), or(and(eq(chatCameraRequests.ownerId, userId), ne(chatCameraRequests.status, "monitor")), eq(chatCameraRequests.viewerId, userId))))
+    .where(and(eq(chatCameraRequests.id, id), eq(chatCameraRequests.conversationId, roomId), inArray(chatCameraRequests.status, ACTIVE), or(asOwner, isViewer(user))))
     .returning();
   if (!row) throw new DomainError("not_found", "Esa solicitud ya no existe.");
-  notify(row.ownerId, row.viewerId);
-  await revokeViewer(roomId, row.ownerId, row.viewerId);
+  notify(row.ownerId, keyOfRow(row));
+  await revokeViewer(roomId, row.ownerId, keyOfRow(row));
 }
 
 /** Lo que esa persona debe ver en la sala. Solo cuenta lo que tiene a la otra parte dentro de la sala ahora mismo. */
-export async function cameraState(db: Db, roomId: string, userId: string): Promise<CameraState> {
+export async function cameraState(db: Db, roomId: string, viewer: CameraViewer): Promise<CameraState> {
+  const key = viewerKey(viewer);
+  const mineAsOwner = typeof viewer === "string" ? eq(chatCameraRequests.ownerId, viewer) : undefined;
   const rows = await db
     .select()
     .from(chatCameraRequests)
-    .where(and(eq(chatCameraRequests.conversationId, roomId), inArray(chatCameraRequests.status, ACTIVE), or(eq(chatCameraRequests.ownerId, userId), eq(chatCameraRequests.viewerId, userId))));
-  const present = new Set(userIdsIn(roomId));
-  const live = rows.filter((r) => present.has(r.ownerId === userId ? r.viewerId : r.ownerId));
-  const others = [...new Set(live.map((r) => (r.ownerId === userId ? r.viewerId : r.ownerId)))];
+    .where(and(eq(chatCameraRequests.conversationId, roomId), inArray(chatCameraRequests.status, ACTIVE), or(mineAsOwner, isViewer(viewer))));
+  const other = (r: Row) => (r.ownerId === key ? keyOfRow(r) : r.ownerId);
+  const live = rows.filter((r) => inRoom(roomId, other(r)));
   const who = new Map<string, { nickname: string; username: string | null }>();
-  if (others.length) {
-    const people = await db.select({ id: users.id, name: users.name, displayName: spaceProfiles.displayName, username: spaceProfiles.username, status: spaceProfiles.status }).from(users).leftJoin(spaceProfiles, eq(spaceProfiles.userId, users.id)).where(inArray(users.id, others));
+  const accounts = [...new Set(live.flatMap((r) => (r.ownerId === key ? (r.viewerId ? [r.viewerId] : []) : [r.ownerId])))];
+  if (accounts.length) {
+    const people = await db.select({ id: users.id, name: users.name, displayName: spaceProfiles.displayName, username: spaceProfiles.username, status: spaceProfiles.status }).from(users).leftJoin(spaceProfiles, eq(spaceProfiles.userId, users.id)).where(inArray(users.id, accounts));
     for (const p of people) who.set(p.id, { nickname: p.displayName ?? p.name, username: p.status === "published" ? p.username : null });
   }
-  const view = (r: Row): CameraRequest => ({ id: r.id, ...(who.get(r.ownerId === userId ? r.viewerId : r.ownerId) ?? { nickname: "Alguien", username: null }), at: r.createdAt.toISOString() });
+  const guests = [...new Set(live.flatMap((r) => (r.ownerId === key && r.guestId ? [r.guestId] : [])))];
+  if (guests.length) {
+    const people = await db.select({ id: chatGuests.id, nickname: chatGuests.nickname }).from(chatGuests).where(inArray(chatGuests.id, guests));
+    for (const p of people) who.set(clientOf(p.id), { nickname: `${p.nickname} (invitado)`, username: null });
+  }
+  const view = (r: Row): CameraRequest => ({ id: r.id, ...(who.get(other(r)) ?? { nickname: "Alguien", username: null }), at: r.createdAt.toISOString() });
+  const mine = (r: Row) => r.ownerId === key;
   return {
-    on: cameraOn(roomId, userId),
-    incoming: live.filter((r) => r.ownerId === userId && r.status === "pending").map(view),
-    outgoing: live.filter((r) => r.viewerId === userId && r.status === "pending").map(view),
-    watching: live.filter((r) => r.viewerId === userId && r.status !== "pending").map(view),
-    sharing: live.filter((r) => r.ownerId === userId && r.status !== "pending").map(view),
-    monitors: live.filter((r) => r.ownerId === userId && r.status === "monitor").map(view),
+    on: typeof viewer === "string" && cameraOn(roomId, viewer),
+    incoming: live.filter((r) => mine(r) && r.status === "pending").map(view),
+    outgoing: live.filter((r) => !mine(r) && r.status === "pending").map(view),
+    watching: live.filter((r) => !mine(r) && r.status !== "pending").map(view),
+    sharing: live.filter((r) => mine(r) && r.status !== "pending").map(view),
+    monitors: live.filter((r) => mine(r) && r.status === "monitor").map(view),
   };
 }

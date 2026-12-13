@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
 import { mediaIdOf, parseYoutubeId, prepareMedia, readChatMedia, type MediaKind } from "./attachments";
 import { createGuest, guestCookie, type Guest } from "./guests";
-import { ipHash } from "./ip-mutes";
+import { ipHash, isIpMuted } from "./ip-mutes";
 import { roomFullFor, MAX_ROOM_USERS } from "./presence";
 import { publish } from "./hub";
 import { setStatus, type PresenceStatus } from "./presence";
@@ -225,13 +225,17 @@ export function chatBuzzHandler(db: Db, user: SessionUser | null, request: Reque
   });
 }
 
-/** Solicitudes de cámara. GET ?room → estado; POST {action: request|accept|reject|end, room, username|id}. Solo cuentas. */
-export function chatCamerasHandler(db: Db, user: SessionUser | null, request: Request, ip: string): Promise<Response> {
+/** Solicitudes de cámara. GET ?room → estado; POST {action: request|accept|reject|end, room, username|id}. Un invitado solo pide, mira y deja de mirar. */
+export function chatCamerasHandler(db: Db, user: SessionUser | null, request: Request, ip: string, guest: Guest | null = null): Promise<Response> {
   return publicGuard(async () => {
-    if (!user) return authRequired();
+    const viewer = user?.id ?? guest;
+    if (!viewer) return authRequired();
+    const who = user?.id ?? guest!.clientId;
+    // Un invitado silenciado (él o su conexión) no participa en las cámaras.
+    if (!user && request.method !== "GET" && (await isIpMuted(db, ipHash(ip), new Date()))) return json({ error: "Tu conexión está silenciada por un rato.", code: "chat_muted" }, 403);
     if (request.method === "GET") {
       const room = await roomOf(db, new URL(request.url).searchParams.get("room"), user);
-      return json(await cameraState(db, room.id, user.id));
+      return json(await cameraState(db, room.id, viewer));
     }
     if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
     const b = asObj(await request.json().catch(() => null));
@@ -240,32 +244,37 @@ export function chatCamerasHandler(db: Db, user: SessionUser | null, request: Re
     switch (b.action) {
       case "request": {
         if (typeof b.username !== "string") return json({ error: "Datos no válidos." }, 400);
-        const byUser = rateLimit(`chat:cam:${user.id}`, 20, 60_000);
+        const byUser = rateLimit(`chat:cam:${who}`, user ? 20 : 5, 60_000);
         if (!byUser.ok) return tooFast(byUser.retryAfterMs, "Demasiadas solicitudes seguidas. Espera un momento.");
         const byIp = rateLimit(`chat:cam:ip:${ip}`, 60, 60_000);
         if (!byIp.ok) return tooFast(byIp.retryAfterMs, "Demasiadas solicitudes desde tu conexión. Espera un momento.");
-        const r = await requestCamera(db, room.id, user.id, await userIdByUsername(db, b.username));
+        const r = await requestCamera(db, room.id, viewer, await userIdByUsername(db, b.username));
         return json({ id: r.id, status: r.status }, 201);
       }
       case "accept":
       case "reject":
+        if (!user) return authRequired();
         if (typeof b.id !== "string") return json({ error: "Datos no válidos." }, 400);
         await answerCameraRequest(db, room.id, user.id, b.id, b.action === "accept");
         return json({ ok: true });
       case "token": {
-        const byUser = rateLimit(`chat:camtoken:${user.id}`, 120, 60_000);
+        const byUser = rateLimit(`chat:camtoken:${who}`, 120, 60_000);
         if (!byUser.ok) return tooFast(byUser.retryAfterMs, "Demasiadas conexiones seguidas. Espera un momento.");
-        if (b.mode === "publish") return json(await publishToken(db, room.id, { id: user.id, name: user.name }));
-        if (b.mode === "watch" && typeof b.id === "string") return json(await watchToken(db, room.id, user, b.id));
+        if (b.mode === "publish") {
+          if (!user) return authRequired();
+          return json(await publishToken(db, room.id, { id: user.id, name: user.name }));
+        }
+        if (b.mode === "watch" && typeof b.id === "string") return json(await watchToken(db, room.id, user ?? guest!, b.id));
         return json({ error: "Datos no válidos." }, 400);
       }
       case "on":
       case "off":
+        if (!user) return authRequired();
         await setCameraOn(db, room.id, user.id, b.action === "on");
         return json({ ok: true });
       case "end":
         if (typeof b.id !== "string") return json({ error: "Datos no válidos." }, 400);
-        await endCameraAccess(db, room.id, user.id, b.id);
+        await endCameraAccess(db, room.id, viewer, b.id);
         return json({ ok: true });
       default:
         return json({ error: "Datos no válidos." }, 400);

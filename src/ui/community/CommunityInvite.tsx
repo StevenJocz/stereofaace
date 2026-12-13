@@ -11,6 +11,9 @@ export function CommunityBanner({ signedIn }: { signedIn: boolean }) {
   return (
     <section aria-labelledby="comunidad-h" className="wrap mt-10">
       <div className="cm-banner">
+        <p className="cm-ghost" aria-hidden="true">
+          COMUNIDAD
+        </p>
         <div className="cm-copy">
           <p className="mono flex items-center gap-2 text-accent-ink">
             <span aria-hidden="true" className="live-dot" />

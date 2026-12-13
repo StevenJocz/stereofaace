@@ -204,6 +204,13 @@
       "when": 1797028350318,
       "tag": "0028_solicitudes_camara",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797127502965,
+      "tag": "0029_camaras_invitados",
+      "breakpoints": true
     }
   ]
 }

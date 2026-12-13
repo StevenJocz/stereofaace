@@ -5,11 +5,27 @@
   gap: 1.25rem;
   overflow: hidden;
   padding: 1.25rem;
-  border: 1px solid var(--accent-ink);
+  border: 1px solid var(--line);
   border-radius: 1rem;
-  background:
-    radial-gradient(circle at 85% 20%, color-mix(in srgb, #a78bfa 22%, transparent), transparent 55%),
-    color-mix(in srgb, var(--accent) 9%, var(--panel));
+  background: var(--panel);
+  isolation: isolate;
+  container-type: inline-size;
+}
+/* Palabra gigante de fondo, como «SPACES» en la sección de perfiles. */
+.cm-ghost {
+  position: absolute;
+  inset: auto 0 -0.14em 0;
+  z-index: -1;
+  text-align: center;
+  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-weight: 900;
+  font-size: 14.5cqw;
+  line-height: 0.8;
+  letter-spacing: -0.04em;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--fg) 10%, transparent);
+  user-select: none;
+  pointer-events: none;
 }
 .cm-chat {
   position: relative;
@@ -92,9 +108,6 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cm-banner {
-    animation: cm-glow 3.6s ease-in-out infinite;
-  }
   .cm-track {
     animation: cm-rise 10.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   }
@@ -135,9 +148,6 @@
   0% { opacity: 0; transform: translateY(0) rotate(-8deg); }
   25% { opacity: 0.9; }
   100% { opacity: 0; transform: translateY(-7rem) rotate(14deg); }
-}
-@keyframes cm-glow {
-  50% { box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 35%, transparent); }
 }
 @keyframes cm-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }

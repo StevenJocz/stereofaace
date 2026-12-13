@@ -30,6 +30,8 @@ describe("invitaciones a la comunidad", () => {
     expect(art).toContain("cm-typing");
     expect(art.match(/class="cm-msg/g)?.length).toBeGreaterThanOrEqual(3);
     expect(art).not.toContain("@");
+    expect(art).not.toContain("COMUNIDAD");
+    expect(renderToStaticMarkup(createElement(CommunityBanner, { signedIn: false }))).toContain('<p class="cm-ghost" aria-hidden="true">COMUNIDAD</p>');
     // La conversación sube en bucle: la lista va dos veces para que no se note el salto.
     expect(art).toContain('class="cm-track"');
     expect(art.match(/¿Qué suena ahora\?/g)?.length).toBe(2);

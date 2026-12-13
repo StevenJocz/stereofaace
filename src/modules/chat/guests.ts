@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { eq, lt, or, sql } from "drizzle-orm";
+import { eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { spaceProfiles } from "@/modules/spaces/schema";
 import { users } from "@/modules/users/schema";
-import { chatGuests } from "./schema";
+import { chatGuests, chatMutes } from "./schema";
 import { LINK } from "./service";
 
 /** Un invitado inactivo este tiempo pierde su nombre y su sesión. */
@@ -21,7 +21,8 @@ const RESERVED_PART = /(admin|moderad|stereoface|staff|oficial|soporte)/;
 const RESERVED_EXACT = new Set(["mod", "dj", "jefe", "jefa", "altavoz", "locutor", "locutora", "sistema", "invitado"]);
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
-const clientOf = (id: string) => `g${id.replace(/-/g, "")}`;
+/** Identificador de un invitado en la sala, la presencia y los silencios. */
+export const clientOf = (id: string) => `g${id.replace(/-/g, "")}`;
 
 /** Sin mayúsculas, tildes ni separadores: «María José» y «maria_jose» son el mismo nombre. */
 export const nameKey = (name: string): string =>
@@ -79,6 +80,20 @@ export async function guestByToken(db: Db, token: string | null | undefined, now
   }
   if (now.getTime() - row.lastSeenAt.getTime() > TOUCH_MS) await db.update(chatGuests).set({ lastSeenAt: now }).where(eq(chatGuests.id, row.id));
   return { id: row.id, nickname: row.nickname, clientId: clientOf(row.id) };
+}
+
+/** Un invitado silenciado no pide ni mira cámaras. */
+export async function assertGuestAllowed(db: Db, guest: Guest, now: Date = new Date()): Promise<void> {
+  const [mute] = await db.select({ until: chatMutes.until }).from(chatMutes).where(eq(chatMutes.clientId, guest.clientId));
+  if (mute && mute.until.getTime() > now.getTime()) throw new DomainError("chat_muted", "Estás silenciado: por ahora no puedes pedir ni ver cámaras.");
+}
+
+/** Nombres de los invitados que están detrás de esas claves de presencia (las demás claves se ignoran). */
+export async function guestNames(db: Db, keys: string[]): Promise<string[]> {
+  const ids = keys.filter((k) => /^g[0-9a-f]{32}$/.test(k)).map((k) => k.slice(1).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-"));
+  if (!ids.length) return [];
+  const rows = await db.select({ nickname: chatGuests.nickname }).from(chatGuests).where(inArray(chatGuests.id, ids));
+  return rows.map((r) => r.nickname).sort((a, b) => a.localeCompare(b));
 }
 
 /** Cabecera Set-Cookie del invitado: HttpOnly, SameSite=Lax, Secure en producción. */

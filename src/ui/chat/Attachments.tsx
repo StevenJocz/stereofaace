@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { VoiceNote } from "./VoiceNote";
 
 const YT = /^yt:([\w-]{11})$/;
 const MEDIA = /^(img|voice|draw):([0-9a-f-]{36})$/i;
@@ -81,15 +82,7 @@ export function AttachmentView({ attachment }: { attachment: string | null }) {
   if (!media) return null;
   const src = `/api/chat/media/${media[2]}`;
   if (media[1] === "voice")
-    return (
-      <audio
-        className="chat-voice"
-        controls
-        preload="none"
-        src={src}
-        aria-label="Nota de voz"
-      />
-    );
+    return <VoiceNote src={src} />;
   return (
     <ChatImage src={src} alt={media[1] === "draw" ? "Dibujo" : "Imagen"} />
   );

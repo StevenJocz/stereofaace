@@ -1236,3 +1236,6 @@ button.chat-media-link { display: block; padding: 0; border: 0; background: none
     display: none;
   }
 }
+
+/* Mi propia cámara se ve en espejo. */
+.salas-cam-self { transform: scaleX(-1); }
