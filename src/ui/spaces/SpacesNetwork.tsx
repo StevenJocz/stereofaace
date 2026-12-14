@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Mark } from "@/ui/Header";
 import type { Network, NetworkNode } from "@/modules/spaces/public";
+import { Halo } from "@/ui/chat/Halo";
 
 const W = 100;
 const H = 84;
@@ -175,12 +176,15 @@ export function SpacesNetwork({ network, ctaHref }: { network: Network; ctaHref:
 
       <div className="net-me" style={{ left: "50%", top: `${(H / 2 / H) * 100}%` }} aria-hidden="true">
         <span className="net-me-ring" />
-        <span className="net-me-core">
-          <span className="net-vinyl">
-            <Mark size={120} className="net-logo" />
+        {/* La burbuja viva de las notas de voz del chat, alrededor del disco central. */}
+        <Halo pad={24} color="#0b0b0d" className="net-me-halo">
+          <span className="net-me-core">
+            <span className="net-vinyl">
+              <Mark size={120} className="net-logo" />
+            </span>
+            <span className="net-vinyl-shine" />
           </span>
-          <span className="net-vinyl-shine" />
-        </span>
+        </Halo>
       </div>
 
       <ul className="net-nodes" aria-label="Spaces de la comunidad">

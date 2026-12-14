@@ -7,6 +7,7 @@ import { useRadio, type RadioStatus } from "./RadioProvider";
 import { ScheduleModal } from "./ScheduleModal";
 import { OWN_STATION_SLUG, useNowPlayingProgram } from "./useNowPlayingProgram";
 import { ChatPanel } from "@/ui/chat/ChatPanel";
+import { Halo } from "@/ui/chat/Halo";
 import { useStationTracks } from "./useStationTracks";
 import { Visualizer } from "./Visualizer";
 import { VinylDisc } from "@/ui/studio/VinylDisc";
@@ -449,15 +450,18 @@ export function RadioBar() {
 
             {/* Portada e información */}
             <div className="rb-now">
-              {own ? (
-                <button type="button" className="rb-disc" onClick={() => setScheduleOpen(true)} aria-label={program ? `Al aire: ${program.program.name}. Ver programación completa` : `${s.name}, en vivo. Ver programación completa`}>
-                  {disc}
-                </button>
-              ) : (
-                <span className="rb-disc" aria-hidden="true">
-                  {disc}
-                </span>
-              )}
+              {/* Mientras suena, el disco tiene la burbuja viva de las notas de voz del chat. */}
+              <Halo pad={10} color="#000" active={r.status === "playing"}>
+                {own ? (
+                  <button type="button" className="rb-disc" onClick={() => setScheduleOpen(true)} aria-label={program ? `Al aire: ${program.program.name}. Ver programación completa` : `${s.name}, en vivo. Ver programación completa`}>
+                    {disc}
+                  </button>
+                ) : (
+                  <span className="rb-disc" aria-hidden="true">
+                    {disc}
+                  </span>
+                )}
+              </Halo>
 
               <div className="rb-info">
                 <p className="rb-top">

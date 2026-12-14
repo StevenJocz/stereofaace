@@ -22,6 +22,7 @@ import { getDb } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, getSiteSettings } from "@/modules/settings/site";
 import { MotionReady } from "@/ui/MotionReady";
 import { AdSlot } from "@/ui/ads/AdSlot";
+import { Promo } from "@/ui/submissions/Promo";
 import { formatAgendaDate, formatDayMonth, formatShortDate, timeAgoEs } from "@/lib/time";
 import { RELEASE_KIND_LABEL } from "@/lib/labels";
 import { SITE_URL } from "@/lib/site";
@@ -484,6 +485,10 @@ async function HomeContent() {
           </section>
         </>
       )}
+
+      {/* ENVÍO DE MÚSICA: invitación a bandas y artistas */}
+      <div className="mt-20" />
+      <Promo />
 
       {/* STEREOFACE SPACES: perfiles de la comunidad + invitación a crear el propio */}
       <SpacesShowcase network={spaces} signedIn={me !== null} />

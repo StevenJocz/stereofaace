@@ -42,6 +42,48 @@ export function contour(w: number, h: number, r: number, d: number): { x: number
   return corner(r, r, Math.PI, t - (h - 2 * r));
 }
 
+/** Pinta la burbuja viva: la membrana con su color y, saliendo de su borde, las líneas de la onda. */
+export function paintWaves(
+  ctx: CanvasRenderingContext2D,
+  { w, h, r, pad, color, level, t }: { w: number; h: number; r: number; pad: number; color: string; level: number; t: number },
+): void {
+  ctx.clearRect(0, 0, w + 2 * pad, h + 2 * pad);
+  const total = perimeter(w, h, r);
+  const gradient = ctx.createLinearGradient(0, 0, w + 2 * pad, h + 2 * pad);
+  COLORS.forEach((c, i) => gradient.addColorStop(i / (COLORS.length - 1), c));
+  const height = (pad - 1) * 0.47 * (0.35 + 0.65 * level);
+  /** El contorno de la burbuja estirado: `grow` 1 es la membrana y cuanto más, más lejos llega la misma onda. */
+  const trace = (grow: number, shift: number) => {
+    ctx.beginPath();
+    for (let d = 0; d < total; d += STEP) {
+      const p = contour(w, h, r, d);
+      const reach = height * swell(d / total, t - shift) * grow;
+      const x = pad + p.x + p.nx * reach;
+      const y = pad + p.y + p.ny * reach;
+      if (d === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+  // La membrana: el cuerpo de la burbuja, con su color.
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  ctx.fillStyle = color;
+  trace(1, 0);
+  ctx.fill();
+  ctx.strokeStyle = gradient;
+  ctx.lineCap = "round";
+  // Las ondas salen del borde: cada línea repite la forma un poco más lejos, más tenue y un instante después.
+  for (let line = 0; line < LINES; line++) {
+    const far = line / (LINES - 1);
+    ctx.setLineDash(line % 2 ? [0.5, 3] : []);
+    ctx.lineWidth = line === 0 ? 1.6 : line % 2 ? 1.5 : 0.7;
+    ctx.globalAlpha = 1 - 0.7 * far;
+    trace(1 + far * 1.15, far * 0.45);
+    ctx.stroke();
+  }
+}
+
 /**
  * Da vida a la burbuja mientras suena la nota: su borde ondula como una membrana (pintada con su mismo color) y de
  * ese borde salen las líneas de la onda. La altura sigue el volumen del audio en ese instante. Es solo adorno: no
@@ -72,7 +114,6 @@ export function VoiceWaves({ audio, wave }: { audio: RefObject<HTMLAudioElement 
     el.width = (w + 2 * PAD) * scale;
     el.height = (h + 2 * PAD) * scale;
     Object.assign(el.style, { left: `${from.left - at.left - PAD}px`, top: `${from.top - at.top - PAD}px`, width: `${w + 2 * PAD}px`, height: `${h + 2 * PAD}px` });
-    const total = perimeter(w, h, r);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
     let level = 0.4;
@@ -82,41 +123,7 @@ export function VoiceWaves({ audio, wave }: { audio: RefObject<HTMLAudioElement 
       const loud = wave && a && length ? (wave[Math.min(wave.length - 1, Math.floor((a.currentTime / length) * wave.length))] ?? 0.4) : 0.55;
       level += (loud - level) * 0.15; // suaviza los saltos entre tramos
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      ctx.clearRect(0, 0, w + 2 * PAD, h + 2 * PAD);
-      const t = still ? 0 : ms / 1000;
-      const gradient = ctx.createLinearGradient(0, 0, w + 2 * PAD, h + 2 * PAD);
-      COLORS.forEach((c, i) => gradient.addColorStop(i / (COLORS.length - 1), c));
-      const height = (PAD - 1) * 0.47 * (0.35 + 0.65 * level);
-      /** El contorno de la burbuja estirado: `grow` 1 es la membrana y cuanto más, más lejos llega la misma onda. */
-      const trace = (grow: number, shift: number) => {
-        ctx.beginPath();
-        for (let d = 0; d < total; d += STEP) {
-          const p = contour(w, h, r, d);
-          const reach = height * swell(d / total, t - shift) * grow;
-          const x = PAD + p.x + p.nx * reach;
-          const y = PAD + p.y + p.ny * reach;
-          if (d === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-      };
-      // La membrana: el cuerpo de la burbuja, con su color.
-      ctx.globalAlpha = 1;
-      ctx.setLineDash([]);
-      ctx.fillStyle = color;
-      trace(1, 0);
-      ctx.fill();
-      ctx.strokeStyle = gradient;
-      ctx.lineCap = "round";
-      // Las ondas salen del borde: cada línea repite la forma un poco más lejos, más tenue y un instante después.
-      for (let line = 0; line < LINES; line++) {
-        const far = line / (LINES - 1);
-        ctx.setLineDash(line % 2 ? [0.5, 3] : []);
-        ctx.lineWidth = line === 0 ? 1.6 : line % 2 ? 1.5 : 0.7;
-        ctx.globalAlpha = 1 - 0.7 * far;
-        trace(1 + far * 1.15, far * 0.45);
-        ctx.stroke();
-      }
+      paintWaves(ctx, { w, h, r, pad: PAD, color, level, t: still ? 0 : ms / 1000 });
       if (!still) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);

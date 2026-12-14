@@ -60,6 +60,17 @@
 .sub-burst i:nth-child(3n + 1) { background: #ff4fd8; }
 .sub-burst i:nth-child(3n + 2) { background: #38e1ff; }
 
+.sub-promo { display: grid; justify-items: center; gap: 1.5rem; padding: 2rem clamp(1.25rem, 4vw, 3.5rem); overflow: hidden; border: 1px solid var(--line); border-radius: 24px; background: radial-gradient(circle at 85% 30%, color-mix(in srgb, #ff4fd8 22%, transparent), transparent 55%), radial-gradient(circle at 10% 100%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 55%); }
+.sub-promo-text { display: grid; justify-items: start; gap: 1rem; max-width: 46rem; }
+.sub-promo .sub-open { margin-top: 0; }
+.sub-promo-title { font-size: clamp(2.4rem, 6vw, 5rem); line-height: 0.92; }
+.sub-promo-title em { display: block; color: var(--accent-ink); font-style: italic; }
+.sub-promo .sub-go { min-height: 3.6rem; margin-top: 0.5rem; }
+.sub-promo .sub-disc { width: min(250px, 52vw); margin: 0; box-shadow: none; }
+/* Sitio para las ondas de la burbuja alrededor del disco. */
+.sub-halo { justify-self: center; margin: 2.75rem; }
+@media (min-width: 900px) { .sub-promo { grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: stretch; } }
+
 @media (min-width: 640px) { .sub-track { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1100px) {
   .sub-layout { grid-template-columns: minmax(0, 860px) 300px; justify-content: space-between; }
