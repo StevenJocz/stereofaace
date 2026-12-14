@@ -2,9 +2,10 @@
  * Conversación de muestra que cada visitante ve aparecer de a un mensaje. Vive solo en su navegador: el tiempo que
  * lleva en la sala se guarda allí, así que al volver sigue donde iba. No crea mensajes en la base.
  */
+import type { Person } from "@/modules/chat/presence";
 import type { PublicMessage } from "@/modules/chat/service";
 
-export type ReplayTurn = { at: number; nickname: string; body: string; role: PublicMessage["role"]; guest: boolean };
+export type ReplayTurn = { at: number; nickname: string; body: string; role: PublicMessage["role"]; guest: boolean; avatarUrl?: string | null };
 export type Replay = { version: string; turns: ReplayTurn[] };
 /** `elapsed`: segundos con la sala a la vista. `times`: a qué hora apareció cada mensaje, en orden. */
 export type ReplayState = { v: string; elapsed: number; times: number[] };
@@ -40,4 +41,16 @@ export function withReplay(real: PublicMessage[], turns: ReplayTurn[], times: nu
     out.push({ id: (r > 0 ? real[r - 1].id : 0) + (i + 1) / 1000, kind: "message", role: turn.role, nickname: turn.nickname, verified: false, body: turn.body, artist: null, note: null, gif: null, attachment: null, guest: turn.guest, style: null, at: new Date(at).toISOString(), mine: false });
   });
   return [...out, ...real.slice(r)];
+}
+
+/** Quienes hablan en la conversación, sumados a quienes de verdad están en la sala. */
+export function withParticipants(people: Person[], turns: ReplayTurn[]): Person[] {
+  const seen = new Set(people.map((p) => p.nickname));
+  const extra: Person[] = [];
+  for (const t of turns) {
+    if (seen.has(t.nickname)) continue;
+    seen.add(t.nickname);
+    extra.push({ nickname: t.nickname, username: null, avatarUrl: t.avatarUrl ?? null, verified: false, role: t.role, camera: false, status: "online", ...(t.guest ? { guest: true } : {}) });
+  }
+  return [...people, ...extra];
 }

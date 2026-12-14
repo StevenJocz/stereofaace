@@ -3,7 +3,7 @@
  *
  *   node sembrar.mjs equipo                 escribe equipo.json con las cuentas registradas y sus rangos propuestos
  *   node sembrar.mjs aplicar [--confirmar]  nombra el equipo y publica conversaciones.json (sin --confirmar, solo informa)
- *   node sembrar.mjs repetir [--confirmar]  cada visitante la ve aparecer de a un mensaje en 30 minutos (o --minutos N)
+ *   node sembrar.mjs repetir [--confirmar]  cada visitante la ve aparecer de a un mensaje a ritmo de charla (--minutos N para fijar la duración)
  *   node sembrar.mjs borrar  [--confirmar]  quita exactamente lo que se publicó y devuelve los rangos y nombres anteriores
  *
  * Usa DATABASE_URL. Los archivos se leen de la carpeta actual. No guarda ni muestra correos.
@@ -21,7 +21,7 @@ const handle = (name) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 
 const [command, ...flags] = process.argv.slice(2);
 const confirm = flags.includes("--confirmar");
-const minutes = flags.includes("--minutos") ? Number(flags[flags.indexOf("--minutos") + 1]) : 30;
+const minutes = flags.includes("--minutos") ? Number(flags[flags.indexOf("--minutos") + 1]) : null;
 const REPLAY = "chat.replay";
 
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -137,11 +137,14 @@ async function apply() {
 /** No crea mensajes ni toca cuentas: guarda el guion y la web lo reproduce en el navegador de cada visitante. */
 async function replay() {
   if (!existsSync("equipo.json")) throw new Error("Falta equipo.json: ejecuta primero «equipo».");
-  if (!(minutes > 0)) throw new Error("--minutos debe ser un número mayor que cero.");
+  if (minutes !== null && !(minutes > 0)) throw new Error("--minutos debe ser un número mayor que cero.");
   if ((await db.query("select 1 from site_settings where key = $1", [MARK])).rowCount) throw new Error("Hay conversaciones puestas con «aplicar»: ejecuta antes «borrar --confirmar».");
   const chats = JSON.parse(readFileSync("conversaciones.json", "utf8"));
   const { usuarios, salas } = JSON.parse(readFileSync("equipo.json", "utf8"));
   const names = new Map(usuarios.map((u) => [u.usuario, u.nombre]));
+  const photos = new Map(
+    (await db.query("select p.username, a.storage_key as key from space_profiles p join space_assets a on a.id = p.avatar_asset_id and a.status = 'ok' where p.status = 'published'")).rows.map((r) => [r.username, `/s/${r.key}?mini`]),
+  );
   const rooms = {};
   for (const [slug, chat] of Object.entries(chats)) {
     const room = (await db.query("select id from conversations where slug = $1 and kind = 'room' and archived_at is null", [slug])).rows[0];
@@ -149,10 +152,13 @@ async function replay() {
     const staff = salas[slug] ?? {};
     const lines = chat.mensajes
       .filter(([who]) => who.startsWith("g") || staff[who])
-      .map(([who, body]) => ({ nickname: staff[who] ? names.get(staff[who]) : chat.invitados[Number(who.slice(1)) - 1], body, role: staff[who] ? RANKS[who] : null, guest: !staff[who] }));
-    // El primero a los pocos segundos de entrar; el resto, repartidos con pausas irregulares.
-    rooms[room.id] = lines.map((line, i) => ({ at: i === 0 ? 3 : Math.round(((i + 0.2 + Math.random() * 0.6) / lines.length) * minutes * 60), ...line }));
-    console.log(`${slug}: ${lines.length} mensajes en ${minutes} minutos.`);
+      .map(([who, body]) => ({ nickname: staff[who] ? names.get(staff[who]) : chat.invitados[Number(who.slice(1)) - 1], body, role: staff[who] ? RANKS[who] : null, guest: !staff[who], avatarUrl: photos.get(staff[who]) ?? null }));
+    // El primero a los pocos segundos; cada respuesta tarda lo que se tarda en escribirla, con algo de azar.
+    let at = 3;
+    const gaps = lines.map((line, i) => (i === 0 ? 0 : 9 + line.body.length / 8 + Math.random() * 10));
+    const stretch = minutes === null ? 1 : (minutes * 60 - 3) / gaps.reduce((sum, gap) => sum + gap, 0);
+    rooms[room.id] = lines.map((line, i) => ({ at: Math.round((at += gaps[i] * stretch)), ...line }));
+    console.log(`${slug}: ${lines.length} mensajes en ${Math.round(at / 60)} minutos.`);
   }
   if (!confirm) return console.log("Ensayo: no se guardó nada. Repite con --confirmar.");
   await db.query("insert into site_settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value, updated_at = now()", [REPLAY, JSON.stringify({ version: String(Date.now()), rooms })]);

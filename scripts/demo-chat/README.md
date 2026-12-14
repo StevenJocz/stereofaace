@@ -19,9 +19,9 @@ Desde la carpeta del proyecto. No se ha probado todavía dentro del contenedor.
 
 En lugar de los pasos 4 y 5: `docker compose exec -w /app/demo-chat web node sembrar.mjs repetir --confirmar`
 
-Cada visitante ve la charla desde el principio, a lo largo de 30 minutos con la sala a la vista (`--minutos N` para
-otra duración); su navegador recuerda por dónde iba. No crea mensajes en la base ni cambia cuentas, así que la lista
-de personas y los rangos reales de la sala no cambian. Necesita la web desplegada con esta función.
+Cada visitante ve la charla desde el principio, con una respuesta cada 20 segundos más o menos, durante unos 40 minutos con la sala a la vista
+(`--minutos N` para estirarla o acortarla); su navegador recuerda por dónde iba. Los participantes salen en la lista
+de la sala. No crea mensajes en la base ni cambia cuentas ni rangos reales. Necesita la web desplegada con esta función.
 
 Para quitarlo todo: `docker compose exec -w /app/demo-chat web node sembrar.mjs borrar --confirmar`.
 

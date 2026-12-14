@@ -4,7 +4,7 @@ import { GENERAL_ID } from "@/modules/chat/conversations";
 import { replayFor } from "@/modules/chat/replay-store";
 import type { PublicMessage } from "@/modules/chat/service";
 import { siteSettings } from "@/modules/settings/schema";
-import { advance, restore, withReplay, type ReplayTurn } from "@/ui/chat/replay";
+import { advance, restore, withParticipants, withReplay, type ReplayTurn } from "@/ui/chat/replay";
 import { makeDb } from "./helpers";
 
 const turns: ReplayTurn[] = [
@@ -36,6 +36,14 @@ describe("conversación que se va reproduciendo para cada visitante", () => {
     expect(list.map((m) => m.body)).toEqual(["real", "Hola", "real", "Buenas"]);
     expect(list.map((m) => m.id)).toEqual([...list.map((m) => m.id)].sort((a, b) => a - b));
     expect(list.filter((m) => !Number.isInteger(m.id)).map((m) => m.nickname)).toEqual(["Marcela", "Camila"]);
+  });
+});
+
+describe("participantes de la conversación en la lista de la sala", () => {
+  it("salen todos una vez, con su rango, sin repetir a quien ya está de verdad", () => {
+    const here = [{ nickname: "Camila", username: "camila", avatarUrl: null, verified: false, role: null, camera: false, status: "online" as const }];
+    const list = withParticipants(here, [...turns, turns[0]]);
+    expect(list.map((p) => [p.nickname, p.role, Boolean(p.guest)])).toEqual([["Camila", null, false], ["Marcela", "boss", false]]);
   });
 });
 
