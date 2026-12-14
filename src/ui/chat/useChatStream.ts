@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Person } from "@/modules/chat/presence";
 import type { PublicMessage } from "@/modules/chat/service";
 import { applyHello, mergeMessages, type ChatConfig, type Me, type MessagesResponse, type Viewer } from "./chat-client";
+import { withReplay, type Replay } from "./replay";
+import { useReplay } from "./useReplay";
 
-type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null; people: Person[]; online: number };
+type Hello = { messages: PublicMessage[]; hasMore: boolean; reset: boolean; removed: number[]; config: ChatConfig; speakersOnly: boolean; viewer: Viewer; me: Me | null; people: Person[]; online: number; replay: Replay | null };
 
 /** Aviso de la sala que no se guarda (bienvenida): queda tras el último mensaje visto al llegar. */
 export type Notice = { key: number; name: string; afterId: number };
@@ -28,6 +30,8 @@ export function useChatStream(open: boolean, room = "general") {
   const [buzz, setBuzz] = useState<{ key: number; name: string } | null>(null);
   const buzzSeq = useRef(0);
   const lastRef = useRef<number | undefined>(undefined);
+  const [replay, setReplay] = useState<Replay | null>(null);
+  const replayTimes = useReplay(room, replay);
   const noticeSeq = useRef(0);
 
   useEffect(() => {
@@ -50,6 +54,8 @@ export function useChatStream(open: boolean, room = "general") {
         setSpeakersOnly(d.speakersOnly);
         setViewer(d.viewer);
         setMe(d.me);
+        // Misma conversación tras reconectar: se conserva para no reiniciar el reloj.
+        setReplay((cur) => (cur && d.replay && cur.version === d.replay.version ? cur : d.replay));
         setPresence({ people: d.people, online: d.online });
         if (first) setHasMore(d.hasMore);
         setMessages((cur) => applyHello(d.reset ? [] : cur, d.messages, d.removed));
@@ -108,5 +114,5 @@ export function useChatStream(open: boolean, room = "general") {
 
   const addLocal = useCallback((m: PublicMessage) => setMessages((cur) => mergeMessages(cur, [m])), []);
 
-  return { config, speakersOnly, viewer, me, messages, hasMore, gone, full, notices, camerasTick, buzz, ...presence, loadOlder, addLocal };
+  return { config, speakersOnly, viewer, me, messages: replay ? withReplay(messages, replay.turns, replayTimes) : messages, hasMore, gone, full, notices, camerasTick, buzz, ...presence, loadOlder, addLocal };
 }

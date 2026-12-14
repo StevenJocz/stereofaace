@@ -122,11 +122,11 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson, notice
               {m.note && <p className="chat-request-note">“{m.note}”</p>}
             </div>
             <time className="mono muted self-start text-[0.58rem]">{hhmm(m.at)}</time>
-            {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
+            {me && Number.isInteger(m.id) && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
           </div>
         ) : (
         <div key={m.id} className={`${m.kind === "announcement" ? "chat-msg chat-announcement" : "chat-msg"}${sameAuthor(messages[i - 1], m) ? " is-follow" : ""}`} data-mine={m.mine}>
-          {onPerson && !m.mine && (
+          {onPerson && !m.mine && Number.isInteger(m.id) && (
             <button type="button" className={m.role ? `chat-avatar role-${m.role}` : m.guest ? "chat-avatar chat-avatar-guest" : "chat-avatar"} onClick={() => onPerson(m)} aria-label={`Ver la ficha de ${m.nickname}`}>
               {m.nickname.replace(/^@/, "").slice(0, 2).toUpperCase()}
             </button>
@@ -135,7 +135,7 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson, notice
             {m.kind === "announcement" && <p className="chat-announcement-label">Anuncio</p>}
             {!m.mine && (
               <div className="chat-bubble-head">
-                <Nick m={m} onPerson={onPerson} />
+                <Nick m={m} onPerson={Number.isInteger(m.id) ? onPerson : undefined} />
                 {m.role && <span className={`chat-role role-${m.role}`}>{ROLE_LABEL[m.role]}</span>}
                 {m.guest && <span className="chat-guest-tag">Invitado</span>}
               </div>
@@ -147,7 +147,7 @@ export function MessageList({ messages, me, hasMore, loadOlder, onPerson, notice
             )}
             <AttachmentView attachment={m.attachment} />
             <div className="chat-bubble-foot">
-              {me && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
+              {me && Number.isInteger(m.id) && (me.canModerate || me.assignable.length > 0) && <MessageMenu message={m} me={me} />}
               <time className="mono">{hhmm(m.at)}</time>
             </div>
           </div>

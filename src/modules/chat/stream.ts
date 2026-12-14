@@ -12,6 +12,7 @@ import { ipHash, isIpMuted } from "./ip-mutes";
 import { connectionsOf, countByRoom, join, MAX_ROOM_USERS, peopleIn, roomFullFor, welcomeName } from "./presence";
 import { chatMembers, chatMutes, roomMembers } from "./schema";
 import { getChatConfig, getSpeakersOnly, listMessages, listRemoved, type PublicMessage } from "./service";
+import { replayFor } from "./replay-store";
 
 const PING_MS = 25_000;
 const MAX_PER_IP = 10;
@@ -166,7 +167,7 @@ export async function chatStream(db: Db, q: { after: number | undefined; user: S
         const [config, speakersOnly, removed] = await Promise.all([getChatConfig(db), getSpeakersOnly(db, roomId), listRemoved(db, roomId)]);
         enabled = config.enabled;
         const history = config.enabled ? await replay(db, roomId, reset ? undefined : q.after, clientId ?? undefined, q.user?.id) : { messages: [], hasMore: false, reset: false };
-        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: reset || history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me, ...(await room()) }, "last" in history ? history.last : undefined);
+        send("hello", { messages: history.messages, hasMore: history.hasMore, reset: reset || history.reset, removed, config, speakersOnly, viewer: state.viewer, me: state.me, replay: config.enabled ? await replayFor(db, roomId) : null, ...(await room()) }, "last" in history ? history.last : undefined);
       }
 
       // Cola en serie: los avisos que lleguen mientras se prepara «hello» salen después y en orden.
