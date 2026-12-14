@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DbHandle } from "@/lib/db";
 import { GENERAL_ID } from "@/modules/chat/conversations";
+import { lobbyData } from "@/modules/chat/lobby";
 import { replayFor } from "@/modules/chat/replay-store";
 import type { PublicMessage } from "@/modules/chat/service";
 import { siteSettings } from "@/modules/settings/schema";
@@ -59,5 +60,8 @@ describe("conversación guardada en los ajustes", () => {
     await handle.db.insert(siteSettings).values({ key: "chat.replay", value: { version: "v1", rooms: { [GENERAL_ID]: turns } } });
     expect(await replayFor(handle.db, GENERAL_ID)).toEqual({ version: "v1", turns });
     expect(await replayFor(handle.db, "00000000-0000-4000-8000-000000000002")).toBeNull();
+    // El lobby cuenta a sus participantes, una vez cada uno.
+    const rooms = (await lobbyData(handle.db, null)).rooms;
+    expect(rooms.map((r) => r.online)).toEqual([2, 0, 0]);
   });
 });
