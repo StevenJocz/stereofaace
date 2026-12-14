@@ -206,14 +206,16 @@ export function SpacesNetwork({ network, ctaHref }: { network: Network; ctaHref:
             <li key={n.username} ref={(el) => void (nodeEls.current[i] = el)} className="net-node" style={{ ...style, ["--s" as string]: size }} data-featured={n.featured || undefined} data-on={active === n.username || undefined} data-dim={(active && active !== n.username && !neighbors.has(n.username)) || undefined}>
               <Link href={`/@${n.username}`} onMouseEnter={() => setActive(n.username)} onMouseLeave={() => setActive(null)} onFocus={() => setActive(n.username)} onBlur={() => setActive(null)}>
                 <span className="net-avw">
-                  <span className="net-av">
-                    {n.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- imagen propia servida por /s
-                      <img src={n.avatarUrl} alt="" loading="lazy" />
-                    ) : (
-                      <span aria-hidden="true">{n.displayName.slice(0, 1).toUpperCase()}</span>
-                    )}
-                  </span>
+                  <Halo pad={8}>
+                    <span className="net-av">
+                      {n.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- imagen propia servida por /s
+                        <img src={`${n.avatarUrl}?mini`} alt="" loading="lazy" decoding="async" />
+                      ) : (
+                        <span aria-hidden="true">{n.displayName.slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </span>
+                  </Halo>
                   {n.verified && (
                     <svg className="net-check" viewBox="0 0 16 16" aria-hidden="true">
                       <circle cx="8" cy="8" r="8" />

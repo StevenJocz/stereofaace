@@ -59,7 +59,7 @@ export function SpacesMenu() {
       <button type="button" className="btn-icon spm-btn max-sm:!size-[2.2rem]" aria-label="Mi Space" aria-expanded={open} aria-controls={id} onClick={show} data-has={mine ? "true" : undefined}>
         {mine?.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- foto propia servida por /s
-          <img src={mine.avatarUrl} alt="" className="spm-avatar" />
+          <img src={`${mine.avatarUrl}?mini`} alt="" className="spm-avatar" />
         ) : (
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="12" cy="8.5" r="3.8" />

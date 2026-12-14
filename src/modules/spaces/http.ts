@@ -10,6 +10,7 @@ import type { Mailer } from "./mailer";
 import { getMySpace, publishSpace, saveDraft, searchCatalogArtists, setFavoriteArtists, setGenres, unpublishSpace, updateProfile, updateUsername } from "./profile";
 import { follow, unfollow } from "./follows";
 import { getSpaceStatus, listFollows, reportSpace } from "./public";
+import { thumbnail } from "./thumb";
 
 const NO_STORE = { "cache-control": "no-store" } as const;
 const reply = (status: number, error: string) => Response.json({ error }, { status, headers: NO_STORE });
@@ -182,13 +183,14 @@ export async function reportHandler(db: Db, actor: SessionUser | null, request: 
 }
 
 /** Imagen de un Space: pública si el Space está publicado y activo; su dueño siempre ve la suya. */
-export async function spaceImageHandler(db: Db, actor: SessionUser | null, root: string, key: string): Promise<Response> {
+export async function spaceImageHandler(db: Db, actor: SessionUser | null, root: string, key: string, mini = false): Promise<Response> {
   if (!/^[0-9a-f-]{36}$/i.test(key)) return new Response(null, { status: 404 });
   const img = await readSpaceAsset(db, root, key, actor?.id ?? null);
   if (!img) return new Response(null, { status: 404 });
-  return new Response(new Uint8Array(img.bytes), {
+  const small = mini ? await thumbnail(key, img.bytes) : null;
+  return new Response(new Uint8Array(small ?? img.bytes), {
     headers: {
-      "content-type": img.mime,
+      "content-type": small ? "image/webp" : img.mime,
       // Corta y revalidable: si la administración desactiva un Space, sus imágenes dejan de servirse pronto.
       "cache-control": img.isPublic ? "public, max-age=300, stale-while-revalidate=300" : "private, no-store",
       "x-content-type-options": "nosniff",

@@ -4,8 +4,8 @@ import { getDb } from "@/lib/db";
 import { MEDIA_ROOT } from "@/modules/media/service";
 import { spaceImageHandler } from "@/modules/spaces/http";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ key: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
   await connection();
   const { key } = await params;
-  return spaceImageHandler(await getDb(), await getCurrentUser(), MEDIA_ROOT, key);
+  return spaceImageHandler(await getDb(), await getCurrentUser(), MEDIA_ROOT, key, new URL(request.url).searchParams.has("mini"));
 }

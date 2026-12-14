@@ -102,7 +102,7 @@ function FollowListDialog({ username, kind, onClose }: { username: string; kind:
                   <span className="space-person-av">
                     {p.avatarUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- foto propia servida por /s
-                      <img src={p.avatarUrl} alt="" loading="lazy" />
+                      <img src={`${p.avatarUrl}?mini`} alt="" loading="lazy" />
                     ) : (
                       <span aria-hidden="true">{p.displayName.slice(0, 1).toUpperCase()}</span>
                     )}

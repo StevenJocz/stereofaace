@@ -129,6 +129,7 @@ describe("imágenes: subida y servicio", () => {
     expect(pub.headers.get("x-content-type-options")).toBe("nosniff");
     expect(pub.headers.get("content-security-policy")).toContain("sandbox");
     await setDisabled(h.db, admin, ana.id, true);
+    expect((await spaceImageHandler(h.db, null, root, key, true)).status).toBe(404); // la miniatura respeta lo mismo
     expect((await spaceImageHandler(h.db, null, root, key)).status).toBe(404);
     expect((await spaceImageHandler(h.db, null, root, "../../etc/passwd")).status).toBe(404);
   });
