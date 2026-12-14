@@ -22,6 +22,7 @@ export type Resource =
   | "studio"
   | "space"
   | "room"
+  | "submission"
   | "audit"
   | "dashboard";
 
@@ -48,6 +49,7 @@ const ALL_RESOURCES: Resource[] = [
   "studio",
   "space",
   "room",
+  "submission",
 ];
 const ALL_ACTIONS: Action[] = ["read", "create", "update", "delete", "publish", "review", "manage", "verify"];
 
@@ -113,8 +115,8 @@ const MATRIX: Record<Role, ReadonlySet<Permission>> = {
     "media:create",
     "space:verify",
   ]),
-  // Locutor: el estudio (consola, cart wall, pedidos y chat) y dar el chulo de verificado a Spaces. Nada de contenido ni de ajustes.
-  locutor: new Set<Permission>(["studio:read", "studio:update", "space:verify"]),
+  // Locutor: el estudio (consola, cart wall, pedidos y chat), revisar envíos de música y dar el chulo de verificado a Spaces. Nada de contenido ni de ajustes.
+  locutor: new Set<Permission>(["studio:read", "studio:update", "space:verify", "submission:read", "submission:review"]),
   // Oyente: cuenta de StereoFace Spaces. Ningún permiso de administración; solo edita su propio perfil por las rutas de Spaces.
   oyente: new Set<Permission>(),
 };

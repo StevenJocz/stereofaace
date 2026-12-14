@@ -21,6 +21,11 @@ export function rateLimit(
   return { ok: true, retryAfterMs: 0 };
 }
 
+/** ¿Ya se llenó el cupo? No consume: para contar solo lo que sale bien. */
+export function isRateLimited(key: string, limit: number, windowMs: number, now = Date.now()): boolean {
+  return (hits.get(key) ?? []).filter((t) => now - t < windowMs).length >= limit;
+}
+
 export function resetRateLimits() {
   hits.clear();
 }

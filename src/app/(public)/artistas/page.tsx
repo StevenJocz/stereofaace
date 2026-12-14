@@ -62,6 +62,11 @@ export default function ArtistsIndexPage() {
       <p className="mt-4 max-w-[60ch] text-muted">
         Entra a cada perfil para ver su biografía, lanzamientos, próximas fechas y las noticias en las que aparece.
       </p>
+      <p className="mt-4">
+        <Link href="/enviar-musica" className="btn btn-accent">
+          Envía tu música
+        </Link>
+      </p>
       <Suspense fallback={<div className="h-[50vh]" aria-busy="true" />}>
         <ArtistList />
       </Suspense>

@@ -68,6 +68,14 @@ server {
         proxy_pass http://web:3000;
     }
 
+    # Envío de canciones: MP3 de hasta 20 MB más la foto.
+    location = /api/submissions {
+        limit_req zone=general burst=10 nodelay;
+        client_max_body_size 26m;
+        include /etc/nginx/conf.d/proxy_params.inc;
+        proxy_pass http://web:3000;
+    }
+
     location / {
         limit_req zone=general burst=60 nodelay;
         include /etc/nginx/conf.d/proxy_params.inc;

@@ -150,6 +150,13 @@ export class AzuraClient {
     await this.request("/files", { "Content-Type": "application/json" }, [], { method: "POST", body: JSON.stringify({ path, file: Buffer.from(bytes).toString("base64") }) });
   }
 
+  /** Fija título y artista de la pista subida en `path` (el MP3 puede venir sin etiquetas o con otras). */
+  async setFileTags(path: string, title: string, artist: string): Promise<void> {
+    const file = (await this.json<RawMedia[]>("/files")).find((m) => m.path === path);
+    if (file?.id == null) return;
+    await this.request(`/file/${file.id}`, { "Content-Type": "application/json" }, [], { method: "PUT", body: JSON.stringify({ title, artist }) });
+  }
+
   /** Acción por lote sobre archivos y carpetas: eliminar, mover o agregar a listas. */
   async batch(body: AzBatch): Promise<void> {
     await this.request("/files/batch", { "Content-Type": "application/json" }, [], { method: "PUT", body: JSON.stringify(body) });

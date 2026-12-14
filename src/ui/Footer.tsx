@@ -75,6 +75,7 @@ function FooterView({ settings }: { settings: SiteSettings }) {
             <Link href="/#artistas">Artistas</Link>
             <Link href="/#agenda">Eventos</Link>
             <Link href="/#cultura">Cultura</Link>
+            <Link href="/enviar-musica">Envía tu música</Link>
           </nav>
 
           <nav aria-label="Información legal" className="mono col-span-6 flex flex-col gap-2 md:col-span-4 lg:col-span-2">

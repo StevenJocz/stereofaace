@@ -48,6 +48,14 @@ export default function RadioPage() {
             <Link href="/agenda" className="underline">agenda de eventos</Link>.
           </p>
         </section>
+        <section aria-labelledby="r-envia">
+          <h2 id="r-envia" className="display-up text-[1.6rem]">
+            ¿Tienes una banda?
+          </h2>
+          <p className="mt-2 text-muted">
+            <Link href="/enviar-musica" className="underline">Envía tu música</Link>. La escuchamos y, si entra en la programación, suena en StereoFace Radio.
+          </p>
+        </section>
         <section aria-labelledby="r-chat">
           <h2 id="r-chat" className="display-up text-[1.6rem]">
             Chatea mientras escuchas
