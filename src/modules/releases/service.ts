@@ -13,6 +13,8 @@ export type ReleaseCard = {
   releasedAt: Date;
   label: string | null;
   artistNames: string[];
+  /** Carátula real, si tiene; si no, se dibuja `coverArt`. */
+  coverUrl: string | null;
   coverArt: CoverArt | null;
   isDemo: boolean;
 };
@@ -28,10 +30,12 @@ export async function listLatestReleases(db: Db, limit = 6, now = new Date()): P
       kind: releases.kind,
       releasedAt: releases.releasedAt,
       label: releases.label,
+      coverKey: media.storageKey,
       coverArt: releases.coverArt,
       isDemo: releases.isDemo,
     })
     .from(releases)
+    .leftJoin(media, eq(media.id, releases.coverId))
     .where(and(eq(releases.status, "published"), isNull(releases.deletedAt), gte(releases.releasedAt, since)))
     .orderBy(asc(releases.releasedAt), asc(releases.title))
     .limit(limit);
@@ -51,7 +55,11 @@ export async function listLatestReleases(db: Db, limit = 6, now = new Date()): P
   const byRelease = new Map<string, string[]>();
   for (const c of credits) byRelease.set(c.releaseId, [...(byRelease.get(c.releaseId) ?? []), c.name]);
 
-  return rows.map((r) => ({ ...r, artistNames: byRelease.get(r.id) ?? [] }));
+  return rows.map(({ coverKey, ...r }) => ({
+    ...r,
+    coverUrl: coverKey ? `/media/${coverKey}` : null,
+    artistNames: byRelease.get(r.id) ?? [],
+  }));
 }
 
 export type ReleasePage = {

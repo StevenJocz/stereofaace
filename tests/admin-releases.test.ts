@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { DbHandle } from "@/lib/db";
 import { ForbiddenError, type Actor } from "@/lib/rbac";
-import { artists, users } from "@/db/schema";
+import { artists, media, users } from "@/db/schema";
 import { listLatestReleases } from "@/modules/releases/service";
 import {
   createRelease,
@@ -77,6 +77,18 @@ describe("lanzamientos (administración)", () => {
     expect((await listLatestReleases(h.db, 50)).map((r) => r.id)).toContain(id);
     await setReleaseStatus(h.db, editor, id, "draft");
     expect((await listLatestReleases(h.db, 50)).map((r) => r.id)).not.toContain(id);
+  });
+
+  it("la portada usa la carátula subida y, sin ella, deja la ilustración", async () => {
+    const [m] = await h.db
+      .insert(media)
+      .values({ storageKey: "caratula-prueba", mime: "image/jpeg", bytes: 1 })
+      .returning({ id: media.id });
+    const con = await createRelease(h.db, editor, base({ title: "Con carátula", coverId: m.id, status: "published" }));
+    const sin = await createRelease(h.db, editor, base({ title: "Sin carátula", status: "published" }));
+    const list = await listLatestReleases(h.db, 50);
+    expect(list.find((r) => r.id === con.id)?.coverUrl).toBe("/media/caratula-prueba");
+    expect(list.find((r) => r.id === sin.id)?.coverUrl).toBeNull();
   });
 
   it("un redactor puede crear borradores pero no publicar", async () => {

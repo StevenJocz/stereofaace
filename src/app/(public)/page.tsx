@@ -513,8 +513,9 @@ async function HomeContent() {
             </p>
           </div>
           <div className="col-span-12 lg:col-span-7">
-            <div className="mono muted grid grid-cols-[5rem_1fr_auto] gap-3 pb-2">
-              <span>Tipo</span>
+            <div className="mono muted grid grid-cols-[4rem_1fr_auto] gap-3 pb-2 sm:grid-cols-[4rem_5rem_1fr_auto]">
+              <span aria-hidden="true" />
+              <span className="max-sm:hidden">Tipo</span>
               <span>Artista — Título</span>
               <span>Fecha</span>
             </div>
@@ -522,25 +523,41 @@ async function HomeContent() {
               <p className="muted border-t border-line py-6">Aún no hay lanzamientos publicados.</p>
             )}
             <ul>
-              {data.releases.map((r) => (
-                <li key={r.id} className="spec-row hover-host relative !grid-cols-[5rem_1fr_auto]" data-reveal>
-                  <span className="tag w-fit">{RELEASE_KIND_LABEL[r.kind]}</span>
-                  <span>
-                    <Link href={`/lanzamientos/${r.slug}`} className="stretch" aria-label={`${r.title}: ver el lanzamiento`}>
-                      <span className="display-up block text-[1.2rem]">{r.artistNames.join(", ")}</span>
-                    </Link>
-                    <span className="muted">
-                      {r.title}{" "}
-                      {r.label && (
-                        <>
-                          · <span className="mono">{r.label}</span>
-                        </>
+              {data.releases.map((r) => {
+                const c = r.coverArt ?? FALLBACK_ART;
+                return (
+                  <li
+                    key={r.id}
+                    className="spec-row hover-host relative !items-center !grid-cols-[4rem_1fr_auto] sm:!grid-cols-[4rem_5rem_1fr_auto]"
+                    data-reveal
+                  >
+                    <span className="block size-16 overflow-hidden border border-line bg-panel" aria-hidden="true">
+                      {r.coverUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- carátula propia servida por /media
+                        <img src={r.coverUrl} alt="" width={64} height={64} className="size-full object-cover" loading="lazy" />
+                      ) : (
+                        <Art scene={c.scene} tone={c.tone} seed={c.seed} />
                       )}
                     </span>
-                  </span>
-                  <span className="mono">{formatDayMonth(r.releasedAt)}</span>
-                </li>
-              ))}
+                    <span className="tag w-fit max-sm:hidden">{RELEASE_KIND_LABEL[r.kind]}</span>
+                    <span>
+                      <Link href={`/lanzamientos/${r.slug}`} className="stretch" aria-label={`${r.title}: ver el lanzamiento`}>
+                        <span className="display-up block text-[1.2rem]">{r.artistNames.join(", ")}</span>
+                      </Link>
+                      <span className="muted">
+                        {r.title}{" "}
+                        <span className="mono sm:hidden">· {RELEASE_KIND_LABEL[r.kind]} </span>
+                        {r.label && (
+                          <>
+                            · <span className="mono">{r.label}</span>
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    <span className="mono">{formatDayMonth(r.releasedAt)}</span>
+                  </li>
+                );
+              })}
             </ul>
             <div className="mono flex items-end justify-between border-t border-fg pt-3">
               <span>
