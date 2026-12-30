@@ -4,7 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
-import { SITE_URL } from "@/lib/site";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { SEO } from "@/lib/seo-copy";
 import { breadcrumbLd, collectionPageLd, jsonLdString } from "@/lib/seo-jsonld";
 import { listSpaces, type SpaceCard } from "@/modules/spaces/public";
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   title: SEO.spaces.title,
   description: SEO.spaces.description,
   alternates: { canonical: `${SITE_URL}/spaces` },
-  openGraph: { url: `${SITE_URL}/spaces`, title: SEO.spaces.title, description: SEO.spaces.description },
+  openGraph: { url: `${SITE_URL}/spaces`, title: SEO.spaces.title, description: SEO.spaces.description, images: [SHARE_IMAGE] },
   twitter: { title: SEO.spaces.title, description: SEO.spaces.description },
 };
 

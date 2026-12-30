@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SITE_URL } from "@/lib/site";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { SEO } from "@/lib/seo-copy";
 import { breadcrumbLd, jsonLdString, radioStationLd } from "@/lib/seo-jsonld";
 
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: SEO.radio.title,
   description: SEO.radio.description,
   alternates: { canonical: `${SITE_URL}/radio` },
-  openGraph: { url: `${SITE_URL}/radio`, title: SEO.radio.title, description: SEO.radio.description },
+  openGraph: { url: `${SITE_URL}/radio`, title: SEO.radio.title, description: SEO.radio.description, images: [SHARE_IMAGE] },
   twitter: { title: SEO.radio.title, description: SEO.radio.description },
 };
 

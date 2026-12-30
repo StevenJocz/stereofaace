@@ -70,11 +70,11 @@ function FooterView({ settings }: { settings: SiteSettings }) {
 
           <nav aria-label="Secciones" className="mono col-span-6 flex flex-col gap-2 md:col-span-3 lg:col-span-2">
             <span className="muted">Secciones</span>
-            <Link href="/#noticias">Noticias</Link>
-            <Link href="/#lanzamientos">Lanzamientos</Link>
-            <Link href="/#artistas">Artistas</Link>
-            <Link href="/#agenda">Eventos</Link>
-            <Link href="/#cultura">Cultura</Link>
+            <Link href="/noticias">Noticias</Link>
+            <Link href="/lanzamientos">Lanzamientos</Link>
+            <Link href="/artistas">Artistas</Link>
+            <Link href="/agenda">Eventos</Link>
+            <Link href="/noticias?categoria=cultura">Cultura</Link>
             <Link href="/enviar-musica">Envía tu música</Link>
           </nav>
 

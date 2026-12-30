@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, type SQL } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import type { CoverArt } from "@/modules/media/cover-art";
 import { artists } from "@/modules/artists/schema";
@@ -19,9 +19,29 @@ export type ReleaseCard = {
   isDemo: boolean;
 };
 
-/** Lanzamientos publicados desde `since` (por defecto, hace 30 días), del más próximo al más lejano. */
+const isPublished = () => and(eq(releases.status, "published"), isNull(releases.deletedAt));
+
+const listReleased = (db: Db, limit: number, now: Date) =>
+  releaseCards(db, and(isPublished(), lte(releases.releasedAt, now)), desc(releases.releasedAt), limit);
+const listUpcoming = (db: Db, limit: number, now: Date) =>
+  releaseCards(db, and(isPublished(), gt(releases.releasedAt, now)), asc(releases.releasedAt), limit);
+
+/** Para la portada: los ya disponibles, del más nuevo al más antiguo; si no alcanzan, se completa con los próximos en salir. */
 export async function listLatestReleases(db: Db, limit = 6, now = new Date()): Promise<ReleaseCard[]> {
-  const since = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+  const released = await listReleased(db, limit, now);
+  return released.length < limit ? [...released, ...(await listUpcoming(db, limit - released.length, now))] : released;
+}
+
+/** Todos los publicados: los que están por salir (el más próximo primero) y los ya disponibles (el más nuevo primero). */
+export async function listAllReleases(db: Db, now = new Date()): Promise<{ upcoming: ReleaseCard[]; released: ReleaseCard[] }> {
+  const [upcoming, released] = await Promise.all([
+    listUpcoming(db, 100, now),
+    listReleased(db, 300, now),
+  ]);
+  return { upcoming, released };
+}
+
+async function releaseCards(db: Db, where: SQL | undefined, order: SQL, limit: number): Promise<ReleaseCard[]> {
   const rows = await db
     .select({
       id: releases.id,
@@ -36,8 +56,8 @@ export async function listLatestReleases(db: Db, limit = 6, now = new Date()): P
     })
     .from(releases)
     .leftJoin(media, eq(media.id, releases.coverId))
-    .where(and(eq(releases.status, "published"), isNull(releases.deletedAt), gte(releases.releasedAt, since)))
-    .orderBy(asc(releases.releasedAt), asc(releases.title))
+    .where(where)
+    .orderBy(order, asc(releases.title))
     .limit(limit);
   if (rows.length === 0) return [];
 

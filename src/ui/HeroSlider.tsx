@@ -249,7 +249,7 @@ export function HeroSlider({ slides }: Props) {
       ref={root}
       className="hero"
       aria-roledescription="carousel"
-      aria-label="Historias destacadas (contenido demo)"
+      aria-label="Historias destacadas"
     >
       <div aria-live={playing ? "off" : "polite"}>
         {slides.map((sl, i) => (

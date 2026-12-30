@@ -32,6 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...spacePages.map((s) => ({ url: `${SITE_URL}/@${s.username}`, lastModified: s.updatedAt, changeFrequency: "weekly" as const, priority: 0.4 })),
     { url: `${SITE_URL}/noticias`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/artistas`, changeFrequency: "weekly" as const, priority: 0.6 },
+    { url: `${SITE_URL}/lanzamientos`, changeFrequency: "weekly" as const, priority: 0.6 },
     ...releasePages.map((r) => ({ url: `${SITE_URL}/lanzamientos/${r.slug}`, lastModified: r.updatedAt, changeFrequency: "monthly" as const, priority: 0.5 })),
     { url: `${SITE_URL}/agenda`, changeFrequency: "daily" as const, priority: 0.7 },
     ...eventPages.map((e) => ({ url: `${SITE_URL}/agenda/${e.slug}`, lastModified: e.updatedAt, changeFrequency: "weekly" as const, priority: 0.5 })),

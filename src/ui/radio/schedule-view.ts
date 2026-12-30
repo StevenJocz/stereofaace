@@ -69,3 +69,10 @@ export function rangeFor(view: ScheduleView, anchor: string): { from: string; to
   const grid = monthGrid(y, m);
   return { from: grid[0].date, to: grid[grid.length - 1].date };
 }
+
+/** Lo que está al aire en `nowMs` y los próximos `limit` programas, ordenados por hora de inicio. */
+export function splitOnAir<T extends Timed>(items: T[], nowMs: number, limit = 3): { current: T | null; next: T[] } {
+  const sorted = [...items].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const current = sorted.find((i) => Date.parse(i.startsAt) <= nowMs && nowMs < Date.parse(i.endsAt)) ?? null;
+  return { current, next: sorted.filter((i) => Date.parse(i.startsAt) > nowMs).slice(0, limit) };
+}

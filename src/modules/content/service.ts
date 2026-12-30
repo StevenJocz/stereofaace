@@ -2,10 +2,11 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, notInArray,
 import type { Db } from "@/lib/db";
 import type { CoverArt } from "@/modules/media/cover-art";
 import { categories, tags } from "@/modules/taxonomy/schema";
+import { artists } from "@/modules/artists/schema";
 import { listFeaturedArtists, type ArtistCard } from "@/modules/artists/service";
 import { listLatestReleases, type ReleaseCard } from "@/modules/releases/service";
 import { listUpcomingEvents, type EventCard } from "@/modules/events/service";
-import { articleTags, articles, homeBlocks, references, type HeroConfig } from "./schema";
+import { articleEntities, articleTags, articles, homeBlocks, references, type HeroConfig } from "./schema";
 import { listArticlesQuerySchema, type ListArticlesQuery } from "./validators";
 
 /* ───────────── Modelos de lectura ───────────── */
@@ -40,6 +41,10 @@ export type HomeData = {
   releases: ReleaseCard[];
   events: EventCard[];
   sections: string[];
+  /** Notas de la categoría Cultura, de la más reciente a la más antigua. */
+  cultura: StoryCard[];
+  /** «Hecho en Colombia»: bandas, noticias y conciertos del país (los conciertos no repiten los de la agenda). */
+  colombia: { artists: ArtistCard[]; news: StoryCard[]; events: EventCard[] };
 };
 
 const cardColumns = {
@@ -110,6 +115,37 @@ async function latestIn(
   return rows.map(toCard);
 }
 
+/** Ciudades y gentilicios que, en una etiqueta, marcan una nota como colombiana («rock-colombiano», «eventos-bogota»). */
+const COLOMBIA_TAG = "(^|-)(colombia|colombian[oa]s?|bogota|medellin|cali|barranquilla|manizales|pereira|bucaramanga)(-|$)";
+
+/** Noticias de Colombia: por sus etiquetas o porque mencionan a un artista colombiano registrado. */
+async function latestFromColombia(db: Db, now: Date, excludeIds: string[], limit: number): Promise<StoryCard[]> {
+  const byTag = db
+    .select({ id: articleTags.articleId })
+    .from(articleTags)
+    .innerJoin(tags, eq(tags.id, articleTags.tagId))
+    .where(sql`${tags.slug} ~ ${COLOMBIA_TAG}`);
+  const byArtist = db
+    .select({ id: articleEntities.articleId })
+    .from(articleEntities)
+    .innerJoin(artists, eq(artists.id, articleEntities.entityId))
+    .where(and(eq(articleEntities.kind, "artist"), eq(artists.country, "CO"), isNull(artists.deletedAt)));
+  const rows = await db
+    .select(cardColumns)
+    .from(articles)
+    .leftJoin(categories, eq(categories.id, articles.categoryId))
+    .where(
+      and(
+        isPublic(now),
+        excludeIds.length ? notInArray(articles.id, excludeIds) : undefined,
+        or(inArray(articles.id, byTag), inArray(articles.id, byArtist)),
+      ),
+    )
+    .orderBy(desc(articles.publishedAt))
+    .limit(limit);
+  return rows.map(toCard);
+}
+
 /** Artículos públicos por id (por ejemplo, las noticias etiquetadas con un artista), del más reciente al más antiguo. */
 export async function listPublicArticlesByIds(db: Db, ids: string[], limit = 12, now = new Date()): Promise<StoryCard[]> {
   if (ids.length === 0) return [];
@@ -173,15 +209,23 @@ export async function getHomeData(db: Db, now = new Date()): Promise<HomeData> {
   const features = [...pinnedFeatures, ...autoFeatures].slice(0, FEATURE_SIZE);
   const blockIds = [...hero, ...features].map((a) => a.id);
 
-  const [feed, electronica, indie, artists, releases, events, sectionRows] = await Promise.all([
+  const coArtists = await listFeaturedArtists(db, 3, { random: true, country: "CO" });
+  const [feed, electronica, indie, featured, releases, events, sectionRows, cultura, coNews, coEvents] = await Promise.all([
     latestIn(db, now, blockIds, 10),
     latestIn(db, now, blockIds, 3, "electronica"),
     latestIn(db, now, blockIds, 3, "indie"),
-    listFeaturedArtists(db, 4, { random: true }),
+    listFeaturedArtists(db, 7, { random: true }),
     listLatestReleases(db, 6, now),
     listUpcomingEvents(db, { limit: 6 }, now),
     db.select({ name: categories.name }).from(categories).orderBy(asc(categories.position)).limit(8),
+    latestIn(db, now, blockIds, 4, "cultura"),
+    latestFromColombia(db, now, blockIds, 3),
+    listUpcomingEvents(db, { country: "CO", limit: 12 }, now),
   ]);
+  // Los que ya salen en «Hecho en Colombia» van al final: solo se repiten si no hay otros.
+  const inColombia = new Set(coArtists.map((a) => a.id));
+  const otherArtists = [...featured.filter((a) => !inColombia.has(a.id)), ...featured.filter((a) => inColombia.has(a.id))].slice(0, 4);
+  const inAgenda = new Set(events.map((e) => e.id));
 
   return {
     hero,
@@ -190,10 +234,12 @@ export async function getHomeData(db: Db, now = new Date()): Promise<HomeData> {
     latest: feed.slice(RECENT_SIZE, RECENT_SIZE + 5),
     electronica,
     indie,
-    artists,
+    artists: otherArtists,
     releases,
     events,
     sections: sectionRows.map((s) => s.name),
+    cultura,
+    colombia: { artists: coArtists, news: coNews, events: coEvents.filter((e) => !inAgenda.has(e.id)).slice(0, 3) },
   };
 }
 

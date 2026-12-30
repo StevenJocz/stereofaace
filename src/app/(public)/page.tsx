@@ -10,14 +10,13 @@ import { Ticker } from "@/ui/Ticker";
 import { HeroSlider, type HeroSlideView } from "@/ui/HeroSlider";
 import { splitHeroTitle } from "@/ui/hero-copy";
 import { Rail, type RailItem } from "@/ui/Rail";
-import { TodaySchedule } from "@/ui/radio/TodaySchedule";
+import { OnAirNow } from "@/ui/radio/OnAirNow";
 import { HomeSkeleton } from "@/ui/Skeleton";
-import { SpacesShowcase } from "@/ui/spaces/SpacesShowcase";
+import { SpacesStrip } from "@/ui/spaces/SpacesStrip";
 import { CommunityBanner } from "@/ui/community/CommunityInvite";
 import { FeaturedEvent } from "@/ui/FeaturedEvent";
 import { getCurrentUser } from "@/lib/auth/session";
-import { getNetwork } from "@/modules/spaces/public";
-import { NewsletterForm } from "@/ui/NewsletterForm";
+import { getSchedule } from "@/modules/schedule/public";
 import { getDb } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, getSiteSettings } from "@/modules/settings/site";
 import { MotionReady } from "@/ui/MotionReady";
@@ -25,7 +24,7 @@ import { AdSlot } from "@/ui/ads/AdSlot";
 import { Promo } from "@/ui/submissions/Promo";
 import { formatAgendaDate, formatDayMonth, formatShortDate, timeAgoEs } from "@/lib/time";
 import { RELEASE_KIND_LABEL } from "@/lib/labels";
-import { SITE_URL } from "@/lib/site";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { homeSeo } from "@/lib/seo-copy";
 import { getHomeData, type HeroSlide, type StoryCard } from "@/modules/content/service";
 import type { Tone } from "@/modules/media/cover-art";
@@ -46,10 +45,10 @@ const RAIL: RailItem[] = [
   { label: "Tech", href: "#destacados", color: "#5ad1ff", icon: "M9 3v18M15 3v18M3 9h18M3 15h18" },
   { label: "Festivales", href: "#agenda", color: "#c6ff00", icon: "M3 21l4-10 3 6 3-9 3 8 4-5" },
   {
-    label: "Entrevistas",
-    href: "#editor",
+    label: "Colombia",
+    href: "#colombia",
     color: "#ffd23f",
-    icon: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4",
+    icon: "M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   },
   {
     label: "Cultura",
@@ -99,6 +98,31 @@ function Thumb({ s, ratio = "4 / 3" }: { s: StoryCard; ratio?: string }) {
   return <ArticleCover s={s} ratio={ratio} />;
 }
 
+/** Fila con miniatura de «Hecho en Colombia»: sirve igual para una banda, una noticia o un concierto. */
+function CoRow({ href, title, meta, img, art }: { href: string; title: string; meta: string; img: string | null; art: StoryCard["coverArt"] }) {
+  const c = art ?? FALLBACK_ART;
+  return (
+    <li className="hover-host grid grid-cols-[4.5rem_1fr] items-center gap-4 border-b border-line py-3" data-reveal>
+      <span className="block size-[4.5rem] overflow-hidden rounded-[8px] border border-line bg-panel" aria-hidden="true">
+        {img ? (
+          // eslint-disable-next-line @next/next/no-img-element -- foto propia o de la fuente citada
+          <img src={img} alt="" width={72} height={72} className="size-full object-cover" referrerPolicy="no-referrer" loading="lazy" />
+        ) : (
+          <Art scene={c.scene} tone={c.tone} seed={c.seed} />
+        )}
+      </span>
+      <div className="min-w-0">
+        <h4 className="line-clamp-3 text-[1.05rem] font-bold leading-[1.15]">
+          <Link href={href} className="stretch">
+            <span className="sweep">{title}</span>
+          </Link>
+        </h4>
+        <p className="mono muted mt-1">{meta}</p>
+      </div>
+    </li>
+  );
+}
+
 function Meta({ s }: { s: StoryCard }) {
   return (
     <p className="mono muted flex flex-wrap gap-x-3">
@@ -145,7 +169,7 @@ export async function generateMetadata(): Promise<Metadata> {
   }
   // Texto pensado para búsquedas, salvo que el equipo haya escrito el suyo en los ajustes.
   const { title, description } = homeSeo(settings.site);
-  return { title, description, alternates: { canonical: SITE_URL }, openGraph: { url: SITE_URL, title, description }, twitter: { title, description } };
+  return { title, description, alternates: { canonical: SITE_URL }, openGraph: { url: SITE_URL, title, description, images: [SHARE_IMAGE] }, twitter: { card: "summary_large_image", title, description, images: [SHARE_IMAGE] } };
 }
 
 async function HomeContent() {
@@ -153,14 +177,12 @@ async function HomeContent() {
   await connection();
   const now = new Date();
   const db = await getDb();
-  const [data, settings, spaces, me] = await Promise.all([
+  const [data, onAir, me] = await Promise.all([
     getHomeData(db, now),
-    getSiteSettings(db).catch(() => DEFAULT_SITE_SETTINGS),
-    // La portada nunca falla por Spaces: sin datos, la banda solo invita.
-    getNetwork(db).catch(() => ({ nodes: [], edges: [], total: 0 })),
+    // La portada nunca falla por la parrilla: sin datos, la franja dice que la música sigue. Un día antes, por los programas de madrugada.
+    getSchedule(db, new Date(now.getTime() - 86_400_000), new Date(now.getTime() + 86_400_000)).catch(() => []),
     getCurrentUser().catch(() => null),
   ]);
-  const hasDemo = [...data.hero, ...data.features, ...data.recent, ...data.latest].some((s) => s.isDemo);
   // Si aún no se han configurado destacados, la portada no queda vacía: muestra las últimas publicaciones.
   const heroSlides = (data.hero.length ? data.hero : data.recent).map(heroView);
   const lead = data.latest[0];
@@ -239,6 +261,8 @@ async function HomeContent() {
         </div>
       </div>
 
+      <OnAirNow initial={onAir} initialNow={now.getTime()} />
+
       <CommunityBanner signedIn={me !== null} />
 
       {/* RIEL DE CATEGORÍAS: anclas reales a las secciones de esta página */}
@@ -252,7 +276,7 @@ async function HomeContent() {
           {data.features.map((f, i) => {
             const a = f.coverArt ?? FALLBACK_ART;
             return (
-              <li key={f.id} className="col-span-12 sm:col-span-6 lg:col-span-3" data-reveal data-delay={i * 0.08}>
+              <li key={f.id} className="col-span-6 lg:col-span-3" data-reveal data-delay={i * 0.08}>
                 <article className="feat hover-host" style={{ ["--cover" as string]: TONES[a.tone].a }}>
                   <div className="art">
                     {f.coverUrl ? (
@@ -274,13 +298,13 @@ async function HomeContent() {
                       <p className="mono" style={{ color: "var(--cover)" }}>
                         {f.kicker}
                       </p>
-                      <h3 className="mt-1 text-[1.35rem] font-bold leading-[1.1]">
+                      <h3 className="mt-1 line-clamp-5 text-[0.98rem] font-bold leading-[1.15] sm:text-[1.35rem] sm:leading-[1.1]">
                         <Link href={`/noticias/${f.slug}`} className="stretch">
                           <span className="sweep">{f.title}</span>
                         </Link>
                       </h3>
                     </div>
-                    <span className="arrow shrink-0" aria-hidden="true">
+                    <span className="arrow shrink-0 max-sm:hidden" aria-hidden="true">
                       →
                     </span>
                   </div>
@@ -303,7 +327,9 @@ async function HomeContent() {
         <>
           <div className="mt-24" />
           <SectionHead n="01" label="Última hora" id="noticias">
-            <span className="mono muted">Orden cronológico</span>
+            <Link href="/noticias" className="mono hover:text-accent-ink">
+              Ver todas →
+            </Link>
           </SectionHead>
           <section aria-label="Últimas noticias" className="wrap">
             <div className="grid12 gap-y-12">
@@ -337,23 +363,21 @@ async function HomeContent() {
               </div>
 
               <div className="col-span-12 sm:col-span-6 lg:col-span-3">
-                <p className="mono muted pb-2">Más / sin imagen</p>
-                <ul>
+                <ul className="grid gap-8">
                   {data.latest.slice(3, 5).map((s) => (
-                    <li key={s.id} className="hover-host border-t border-line py-4" data-reveal>
-                      <Meta s={s} />
-                      <h3 className="mt-2 text-[1.15rem] font-semibold leading-[1.15]">
-                        <Link href={`/noticias/${s.slug}`} className="stretch">
-                          <span className="sweep">{s.title}</span>
-                        </Link>
-                      </h3>
+                    <li key={s.id} className="hover-host" data-reveal>
+                      <Thumb s={s} ratio="16 / 10" />
+                      <div className="mt-3">
+                        <Meta s={s} />
+                        <h3 className="mt-2 text-[1.15rem] font-semibold leading-[1.15]">
+                          <Link href={`/noticias/${s.slug}`} className="stretch">
+                            <span className="sweep">{s.title}</span>
+                          </Link>
+                        </h3>
+                      </div>
                     </li>
                   ))}
-                  <li className="mono border-t border-line py-4 text-muted">
-                    El archivo completo llega con la ruta /noticias
-                  </li>
                 </ul>
-                <TodaySchedule />
               </div>
             </div>
           </section>
@@ -437,11 +461,82 @@ async function HomeContent() {
         </div>
       </section>
 
+      {/* HECHO EN COLOMBIA */}
+      {data.colombia.artists.length + data.colombia.news.length + data.colombia.events.length > 0 && (
+        <>
+          <div className="mt-24" />
+          <SectionHead n="04" label="Hecho en Colombia" id="colombia">
+            <Link href="/agenda?pais=CO" className="mono hover:text-accent-ink">
+              Conciertos en el país →
+            </Link>
+          </SectionHead>
+          <section aria-label="Hecho en Colombia" className="wrap">
+            <h2 className="display text-[clamp(2rem,6vw,4.4rem)]">
+              <Mask>Hecho en</Mask>
+              <Mask className="text-accent-ink">Colombia</Mask>
+            </h2>
+            <div className="mt-8 grid gap-10 lg:grid-cols-3">
+              {data.colombia.artists.length > 0 && (
+                <div>
+                  <h3 className="mono muted border-b border-line pb-2">Bandas y artistas</h3>
+                  <ul>
+                    {data.colombia.artists.map((a) => (
+                      <CoRow
+                        key={a.id}
+                        href={`/artistas/${a.slug}`}
+                        title={a.name}
+                        meta={a.genre ?? "Colombia"}
+                        img={a.imageUrl}
+                        art={a.coverArt}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {data.colombia.news.length > 0 && (
+                <div>
+                  <h3 className="mono muted border-b border-line pb-2">Noticias</h3>
+                  <ul>
+                    {data.colombia.news.map((s) => (
+                      <CoRow
+                        key={s.id}
+                        href={`/noticias/${s.slug}`}
+                        title={s.title}
+                        meta={formatShortDate(s.publishedAt)}
+                        img={s.coverUrl}
+                        art={s.coverArt}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {data.colombia.events.length > 0 && (
+                <div>
+                  <h3 className="mono muted border-b border-line pb-2">Más conciertos</h3>
+                  <ul>
+                    {data.colombia.events.map((e) => (
+                      <CoRow
+                        key={e.id}
+                        href={`/agenda/${e.slug}`}
+                        title={e.name}
+                        meta={`${formatAgendaDate(e.startsAt)} · ${e.city}`}
+                        img={e.imageUrl}
+                        art={e.coverArt}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      )}
+
       {/* ARTISTAS */}
       {data.artists.length > 0 && (
         <>
           <div className="mt-28" />
-          <SectionHead n="04" label="Artistas" id="artistas">
+          <SectionHead n="05" label="Artistas" id="artistas">
             <Link href="/artistas" className="mono hover:text-accent-ink">
               Ver todos →
             </Link>
@@ -490,8 +585,8 @@ async function HomeContent() {
       <div className="mt-20" />
       <Promo />
 
-      {/* STEREOFACE SPACES: perfiles de la comunidad + invitación a crear el propio */}
-      <SpacesShowcase network={spaces} signedIn={me !== null} />
+      {/* STEREOFACE SPACES: invitación breve; la red de perfiles está en /spaces */}
+      <SpacesStrip signedIn={me !== null} />
 
       <div className="wrap">
         <AdSlot name="home" />
@@ -499,7 +594,11 @@ async function HomeContent() {
 
       {/* LANZAMIENTOS */}
       <div className="mt-28" />
-      <SectionHead n="05" label="Nuevos lanzamientos" id="lanzamientos" />
+      <SectionHead n="06" label="Nuevos lanzamientos" id="lanzamientos">
+        <Link href="/lanzamientos" className="mono hover:text-accent-ink">
+          Ver todos →
+        </Link>
+      </SectionHead>
       <section aria-label="Nuevos lanzamientos" className="wrap">
         <div className="grid12 gap-y-8">
           <div className="col-span-12 lg:col-span-5">
@@ -572,7 +671,7 @@ async function HomeContent() {
 
       {/* AGENDA */}
       <div className="mt-28" />
-      <SectionHead n="06" label="Agenda" id="agenda" />
+      <SectionHead n="07" label="Agenda" id="agenda" />
       <section aria-label="Agenda de eventos" className="wrap">
         <div className="grid12 gap-y-8">
           <div className="order-2 col-span-12 lg:order-1 lg:col-span-7">
@@ -620,58 +719,35 @@ async function HomeContent() {
         </div>
       </section>
 
-      {/* SELECCIÓN DEL EDITOR */}
-      <div className="mt-28" />
-      <section id="editor" aria-label="Selección del editor" className="scroll-mt-16 border-y border-line">
-        <div className="wrap py-16 md:py-24">
-          <p className="mono flex justify-between">
-            <span className="tag tag-fill">Selección del editor</span>
-            <span className="muted">Entrevista{hasDemo ? " · demo" : ""}</span>
-          </p>
-          <blockquote className="mt-10">
-            <p
-              className="display leading-[1.02]"
-              style={{ fontSize: "clamp(2rem, 5.2vw, 5.8rem)", textTransform: "none", fontWeight: 800 }}
-              data-reveal
-            >
-              «La música no solo suena: abre grietas, reúne cuerpos y cambia la noche.»
-            </p>
-          </blockquote>
-        </div>
-      </section>
-
       {/* CULTURA UNDERGROUND */}
-      <section id="cultura" aria-label="Cultura underground" className="wrap mt-24 scroll-mt-16">
-        <div className="grid12 gap-y-8">
-          <h2 className="display col-span-12 text-[clamp(1rem,7vw,4rem)] lg:col-span-7 lg:text-[clamp(2.8rem,4.5vw,5rem)]">
-            <Mask>Cultura</Mask>
-            <Mask className="whitespace-nowrap text-accent-ink">underground</Mask>
-          </h2>
-          <ul className="col-span-12 self-end lg:col-span-5">
-            {data.latest.slice(3, 5).map((s) => (
-              <li key={s.id} className="hover-host border-t border-line py-4" data-reveal>
-                <Meta s={s} />
-                <h3 className="mt-2 text-[1.3rem] font-bold leading-[1.1]">
-                  <Link href={`/noticias/${s.slug}`} className="stretch">
-                    <span className="sweep">{s.title}</span>
-                  </Link>
-                </h3>
+      {data.cultura.length > 0 && (
+        <section id="cultura" aria-label="Cultura underground" className="wrap mt-24 scroll-mt-24">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-6">
+            <h2 className="display text-[clamp(1.8rem,7vw,4rem)]">
+              <Mask>Cultura</Mask>
+              <Mask className="whitespace-nowrap text-accent-ink">underground</Mask>
+            </h2>
+            <Link href="/noticias?categoria=cultura" className="mono hover:text-accent-ink">
+              Ver toda la cultura →
+            </Link>
+          </div>
+          <ul className="mt-8 grid gap-x-5 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+            {data.cultura.map((s) => (
+              <li key={s.id} className="hover-host" data-reveal>
+                <Thumb s={s} ratio="16 / 10" />
+                <div className="mt-3">
+                  <Meta s={s} />
+                  <h3 className="mt-2 text-[1.15rem] font-bold leading-[1.15]">
+                    <Link href={`/noticias/${s.slug}`} className="stretch">
+                      <span className="sweep">{s.title}</span>
+                    </Link>
+                  </h3>
+                </div>
               </li>
             ))}
           </ul>
-        </div>
-      </section>
-
-      {/* NEWSLETTER */}
-      <section aria-label="Newsletter" className="wrap mt-28">
-        <div className="panel grid12 items-center gap-y-6 p-6 md:p-10">
-          <h2 className="display t-l col-span-12 lg:col-span-6">{settings.newsletter.title}</h2>
-          <div className="col-span-12 lg:col-span-6">
-            <p className="max-w-[40ch]">{settings.newsletter.text}</p>
-            <NewsletterForm />
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
     </>
   );
 }

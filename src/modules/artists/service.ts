@@ -19,9 +19,10 @@ export type ArtistCard = {
 
 /**
  * Artistas para tarjetas. Por defecto, los destacados ordenados por nombre (estable).
+ * `country` limita a un país (código ISO).
  * Con `random` se eligen al azar entre todos los artistas activos: cada visita ve otros.
  */
-export async function listFeaturedArtists(db: Db, limit = 4, opts: { random?: boolean } = {}): Promise<ArtistCard[]> {
+export async function listFeaturedArtists(db: Db, limit = 4, opts: { random?: boolean; country?: string } = {}): Promise<ArtistCard[]> {
   const rows = await db
     .select({
       id: artists.id,
@@ -34,7 +35,13 @@ export async function listFeaturedArtists(db: Db, limit = 4, opts: { random?: bo
     })
     .from(artists)
     .leftJoin(media, eq(media.id, artists.photoId))
-    .where(opts.random ? isNull(artists.deletedAt) : and(eq(artists.featured, true), isNull(artists.deletedAt)))
+    .where(
+      and(
+        isNull(artists.deletedAt),
+        opts.random ? undefined : eq(artists.featured, true),
+        opts.country ? eq(artists.country, opts.country) : undefined,
+      ),
+    )
     .orderBy(opts.random ? sql`random()` : asc(artists.name))
     .limit(limit);
   if (rows.length === 0) return [];

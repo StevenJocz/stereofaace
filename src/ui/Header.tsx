@@ -2,20 +2,44 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { RadioHeaderButton } from "@/ui/radio/RadioHeaderButton";
 import { SpacesMenu } from "@/ui/SpacesMenu";
 
 const NAV = [
   { href: "/", label: "Inicio" },
-  { href: "/#noticias", label: "Noticias" },
-  { href: "/#lanzamientos", label: "Lanzamientos" },
-  { href: "/#artistas", label: "Artistas" },
+  { href: "/noticias", label: "Noticias" },
+  { href: "/lanzamientos", label: "Lanzamientos" },
+  { href: "/artistas", label: "Artistas" },
   { href: "/programas", label: "Programas" },
   { href: "/salas", label: "Salas" },
-  { href: "/#agenda", label: "Eventos" },
-  { href: "/#cultura", label: "Cultura" },
+  { href: "/agenda", label: "Eventos" },
+  { href: "/noticias?categoria=cultura", label: "Cultura" },
 ];
+
+/** Enlaces de la barra principal; se marca el de la sección en la que está la persona. */
+function NavLinks({ path }: { path: string | null }) {
+  return NAV.map((n) => {
+    const active = path !== null && (n.href === "/" ? path === "/" : path === n.href || path.startsWith(`${n.href}/`));
+    return (
+      <Link
+        key={n.href}
+        href={n.href}
+        aria-current={active ? "page" : undefined}
+        className={`mono rounded-full border px-1.5 py-2 transition-colors min-[1440px]:px-4 ${
+          active ? "border-accent-ink text-accent-ink" : "border-transparent hover:border-line hover:text-accent-ink"
+        }`}
+      >
+        {n.label}
+      </Link>
+    );
+  });
+}
+
+function ActiveNavLinks() {
+  return <NavLinks path={usePathname()} />;
+}
 
 export function Mark({ size = 34, className = "" }: { size?: number; className?: string }) {
   return (
@@ -89,21 +113,11 @@ export function Header() {
             </span>
           </Link>
 
-          <nav aria-label="Principal" className="hidden items-center gap-1 xl:flex">
-            {NAV.map((n, i) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                aria-current={i === 0 ? "page" : undefined}
-                className={`mono rounded-full border px-4 py-2 transition-colors ${
-                  i === 0
-                    ? "border-accent-ink text-accent-ink"
-                    : "border-transparent hover:border-line hover:text-accent-ink"
-                }`}
-              >
-                {n.label}
-              </Link>
-            ))}
+          <nav aria-label="Principal" className="hidden items-center gap-0.5 xl:flex min-[1440px]:gap-1">
+            {/* La ruta no se conoce al preparar las páginas dinámicas: mientras llega, ningún enlace va marcado. */}
+            <Suspense fallback={<NavLinks path={null} />}>
+              <ActiveNavLinks />
+            </Suspense>
           </nav>
 
           <div className="flex items-center justify-end gap-1.5 sm:gap-2">
@@ -170,7 +184,7 @@ export function Header() {
           <button type="button" onClick={toggleTheme} className="btn mt-8 w-fit">
             {theme === "dark" ? "Modo claro" : "Modo oscuro"}
           </button>
-          <p className="mono muted mt-4">StereoFace · Contenido demostrativo</p>
+          <p className="mono muted mt-4">StereoFace · Colombia</p>
         </nav>
       </div>
     </>

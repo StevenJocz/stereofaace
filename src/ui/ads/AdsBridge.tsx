@@ -40,14 +40,13 @@ export function AdsBridge({ config }: { config: AdsConfig }) {
   if (!open) return null;
   return (
     <div role="dialog" aria-label="Aviso de cookies" className="cookie-banner">
-      <p className="text-[0.88rem]">
-        Usamos cookies necesarias para que el sitio funcione y, si las aceptas, cookies de medición (Google Analytics) y de publicidad de terceros (Google AdSense). Puedes
-        cambiar tu decisión cuando quieras en «Preferencias de cookies».{" "}
+      <p className="cookie-text">
+        Usamos cookies necesarias y, si aceptas, de medición (Google Analytics) y publicidad (Google AdSense). Puedes cambiarlo en «Preferencias de cookies».{" "}
         <Link href="/pagina/cookies" className="underline">
           Política de cookies
         </Link>
       </p>
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div className="cookie-actions">
         <button type="button" className="btn !px-4 !py-1.5" onClick={() => adsStore.decide(false)}>
           Solo necesarias
         </button>

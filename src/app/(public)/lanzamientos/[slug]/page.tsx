@@ -64,7 +64,7 @@ async function ReleaseView({ params }: { params: Promise<Params> }) {
           Inicio
         </Link>{" "}
         /{" "}
-        <Link href="/#lanzamientos" className="hover:text-accent-ink">
+        <Link href="/lanzamientos" className="hover:text-accent-ink">
           Lanzamientos
         </Link>
       </nav>

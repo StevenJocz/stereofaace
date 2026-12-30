@@ -124,7 +124,7 @@ async function ProfileView({ params }: { params: Promise<Params> }) {
           <h2 id="sobre" className="display t-m">
             Sobre {p.name}
           </h2>
-          {p.bio && <p className="mt-4 max-w-[62ch] text-[1.1rem] leading-relaxed">{p.bio}</p>}
+          {p.bio && <p className="mt-4 max-w-[62ch] whitespace-pre-line text-[1.1rem] leading-relaxed">{p.bio}</p>}
           {links.length > 0 && (
             <ul className="mt-6 flex flex-wrap gap-2" aria-label="Enlaces oficiales">
               {links.map(([key, url]) => (

@@ -33,6 +33,8 @@ export const SEO = {
 export function homeSeo(site: SiteSettings["site"]): { title: string; description: string } {
   const d = DEFAULT_SITE_SETTINGS.site;
   if (site.tagline === d.tagline && site.description === d.description && site.name === d.name) return SEO.home;
+  // Si la bajada ya empieza por el nombre («StereoFace | Radio…») es el título completo: no se repite la marca.
+  if (site.tagline.toLowerCase().startsWith(site.name.toLowerCase())) return { title: site.tagline, description: site.description };
   // «Nombre — bajada»: la bajada va en minúscula tras la raya, como siempre.
   const tail = site.tagline ? ` — ${site.tagline.charAt(0).toLowerCase()}${site.tagline.slice(1)}` : "";
   return { title: `${site.name}${tail}`, description: site.description };
